@@ -97,6 +97,25 @@
       <ol id="history-list" class="history-list"></ol>
     </section>
 
+    <section class="card surah-list" aria-labelledby="surahs-title">
+      <div class="history-head">
+        <h2 id="surahs-title">Your surahs</h2>
+        <p id="surah-summary" class="history-note"></p>
+      </div>
+      <div class="seg" role="group" aria-label="Filter surahs">
+        <button type="button" data-filter="all" aria-pressed="true">All</button>
+        <button type="button" data-filter="learned" aria-pressed="false">Learned</button>
+        <button type="button" data-filter="needs_revision" aria-pressed="false">Needs revision</button>
+        <button type="button" data-filter="not_memorized" aria-pressed="false">Not memorized</button>
+      </div>
+      <label class="field search">
+        <span class="sr-only">Search surahs</span>
+        <input id="surah-search" type="search" placeholder="Search by name or number">
+      </label>
+      <ul id="surah-rows" class="surah-rows"></ul>
+      <p class="history-note">Learned = the last check of the whole surah scored 90% or more. Colours show how long ago that was.</p>
+    </section>
+
     <footer class="legend" aria-label="Colour key">
       <span class="chip ok">correct</span>
       <span class="chip bad">wrong</span>

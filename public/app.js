@@ -1,5 +1,7 @@
 // Recording, silence hints, sending audio to the local server, and showing results.
 
+import { computeSurahStatus, BANDS } from './progress.js';
+
 const $ = (id) => document.getElementById(id);
 const els = {
   surah: $('surah'), from: $('from'), to: $('to'), reciter: $('reciter'), hint: $('hint'), hintOn: $('hintOn'),
@@ -10,6 +12,15 @@ const els = {
 };
 
 const HISTORY_KEY = 'quranChecker.sessions.v1';
+
+const STATUS_LABEL = {
+  learned: 'Learned',
+  needs_revision: 'Needs revision',
+  not_memorized: 'Not memorized',
+};
+const BAND_LABEL = Object.fromEntries(BANDS.map((b) => [b.id, b.label]));
+let surahFilter = 'all';
+let surahSearch = '';
 const MAX_SESSIONS = 200;
 
 const SILENCE_LEVEL = 0.015; // RMS level below which the room counts as silent
@@ -45,6 +56,56 @@ async function init() {
   });
   for (const el of [els.from, els.to, els.reciter]) el.addEventListener('change', loadVerses);
   await loadVerses();
+  renderSurahList();
+}
+
+// ---- Surah list with status ----
+
+function renderSurahList() {
+  if (!surahs.length) return;
+  const rows = computeSurahStatus(loadSessions(), surahs);
+  const counts = { learned: 0, needs_revision: 0, not_memorized: 0 };
+  rows.forEach((r) => counts[r.status]++);
+  document.getElementById('surah-summary').textContent =
+    `${counts.learned} learned · ${counts.needs_revision} need revision · ${counts.not_memorized} not memorized`;
+
+  const q = surahSearch.trim().toLowerCase();
+  const shown = rows.filter((r) => {
+    if (surahFilter !== 'all' && r.status !== surahFilter) return false;
+    if (!q) return true;
+    return String(r.number) === q || r.name.toLowerCase().includes(q) || r.arabicName.includes(q);
+  });
+
+  const selected = Number(els.surah.value);
+  const list = document.getElementById('surah-rows');
+  if (shown.length === 0) {
+    list.innerHTML = '<li class="surah-empty">No surahs match.</li>';
+    return;
+  }
+  list.innerHTML = shown
+    .map((r) => {
+      const dot = r.status === 'learned' ? `d-${r.band}` : `d-${r.status}`;
+      const statusText = r.status === 'learned' ? `Learned · ${BAND_LABEL[r.band]}` : STATUS_LABEL[r.status];
+      const last = r.lastAt ? `last ${new Date(r.lastAt).toLocaleDateString()} · ${r.lastScore == null ? '' : Math.round(r.lastScore) + '%'}` : 'not checked yet';
+      return `<li><button type="button" class="surah-row${r.number === selected ? ' selected' : ''}" data-surah="${r.number}">
+        <span class="num">${r.number}</span>
+        <span>
+          <span class="title">${escapeHtml(r.name)}</span>
+          <span class="arabic"> ${escapeHtml(r.arabicName)}</span>
+          <span class="meta" style="display:block">${r.ayahCount} verses · ${last}</span>
+        </span>
+        <span class="status"><span class="d ${dot}" aria-hidden="true"></span>${statusText}</span>
+      </button></li>`;
+    })
+    .join('');
+}
+
+function openSurah(number) {
+  els.surah.value = number;
+  els.from.value = 1;
+  els.to.value = surahs.find((s) => s.number === number).ayahCount;
+  loadVerses();
+  els.surah.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function clampRange() {
@@ -68,11 +129,14 @@ async function loadVerses() {
 }
 
 // Show verses 1..count of the loaded range (the rest stay hidden until revealed).
+const MAX_SHOWN = 10;
 function renderVerses(count) {
+  const shown = Math.min(count, MAX_SHOWN);
+  const more = verses.length - shown;
   els.verse.innerHTML = verses
-    .slice(0, count)
+    .slice(0, shown)
     .map((v) => `<span>${v.text} <span class="end">﴿${v.ayah}﴾</span></span>`)
-    .join(' ');
+    .join(' ') + (more > 0 && count === verses.length ? `<p class="more">+ ${more} more verses in this range</p>` : '');
 }
 
 function pickMime() {
@@ -179,6 +243,7 @@ async function checkRecording(blob) {
   showResult(data);
   saveSession(data);
   renderHistory();
+  renderSurahList();
 }
 
 // ---- Mistake history (saved in this browser only) ----
@@ -308,6 +373,21 @@ function showResult({ heard, identified, expectedWords, judgment }) {
 
 els.listen.addEventListener('click', toggleListen);
 els.historyFilter.addEventListener('change', renderHistory);
+document.querySelectorAll('.seg button').forEach((btn) =>
+  btn.addEventListener('click', () => {
+    surahFilter = btn.dataset.filter;
+    document.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+    renderSurahList();
+  }),
+);
+document.getElementById('surah-search').addEventListener('input', (e) => {
+  surahSearch = e.target.value;
+  renderSurahList();
+});
+document.getElementById('surah-rows').addEventListener('click', (e) => {
+  const row = e.target.closest('[data-surah]');
+  if (row) openSurah(Number(row.dataset.surah));
+});
 els.clearHistory.addEventListener('click', () => {
   if (confirm('Delete all saved mistakes and sessions in this browser?')) {
     localStorage.removeItem(HISTORY_KEY);
