@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import ort from 'onnxruntime-node';
 import { createAsrSession, judgeAttempt } from '@tilawi/quran-asr';
+import { applyStrictSubstitutions } from './judge-policy.js';
 
 const BLANK_ID = 1024;
 
@@ -48,7 +49,7 @@ export async function createRecognizer(modelDir) {
     // verseBoundaries: word indices where each verse starts
     judge(expectedWords, heardText, verseBoundaries) {
       const heard = heardText.trim() ? heardText.trim().split(/\s+/) : [];
-      return judgeAttempt(expectedWords, heard, { verseBoundaries });
+      return applyStrictSubstitutions(judgeAttempt(expectedWords, heard, { verseBoundaries }));
     },
   };
 }
