@@ -126,6 +126,10 @@ select:focus-visible, input:focus-visible, button:focus-visible, .toggle input:f
   border: 1px solid var(--line);
 }
 .verse-panel span { display: inline-block; margin: 0 6px; }
+.verse-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+.verse-tools .history-note { margin: 0; }
+button.ghost[aria-pressed="true"] { background: var(--brand); color: #fff; border-color: var(--brand); }
+.blank { display: inline-block; min-width: 90px; border-bottom: 2px dotted var(--muted); margin: 0 6px; vertical-align: middle; }
 .verse-panel .more { font-family: system-ui, sans-serif; font-size: 0.95rem; color: var(--muted); margin: 8px 0 0; direction: ltr; }
 .verse-panel .end { color: var(--gold); font-size: 0.8em; }
 

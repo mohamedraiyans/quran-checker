@@ -130,14 +130,27 @@ async function loadVerses() {
 
 // Show verses 1..count of the loaded range (the rest stay hidden until revealed).
 const MAX_SHOWN = 10;
+let hideText = false;
+
 function renderVerses(count) {
   const shown = Math.min(count, MAX_SHOWN);
   const more = verses.length - shown;
   els.verse.innerHTML = verses
     .slice(0, shown)
-    .map((v) => `<span>${v.text} <span class="end">﴿${v.ayah}﴾</span></span>`)
+    .map((v) =>
+      hideText
+        ? `<span><span class="blank"></span><span class="end">﴿${v.ayah}﴾</span></span>`
+        : `<span>${v.text} <span class="end">﴿${v.ayah}﴾</span></span>`,
+    )
     .join(' ') + (more > 0 && count === verses.length ? `<p class="more">+ ${more} more verses in this range</p>` : '');
 }
+
+document.getElementById('toggle-hide').addEventListener('click', (e) => {
+  hideText = !hideText;
+  e.currentTarget.setAttribute('aria-pressed', String(hideText));
+  e.currentTarget.textContent = hideText ? 'Show text' : 'Hide text';
+  renderVerses(session ? session.shown : verses.length);
+});
 
 function pickMime() {
   const options = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
