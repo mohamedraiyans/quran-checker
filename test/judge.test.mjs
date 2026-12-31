@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { judgeAttempt } from '@tilawi/quran-asr';
 import { loadQuranNode } from '../src/quran.js';
-import { applyStrictSubstitutions } from '../src/judge-policy.js';
+import { applyStrictSubstitutions, completeToFullRange } from '../src/judge-policy.js';
 
 const quran = await loadQuranNode();
 const expected = (s, a) => quran.matchWords(quran.get(s, a)).map((w) => w.text);
@@ -32,4 +32,19 @@ test('the walam yulad case: يلد said for يولد is not marked correct', () 
 test('no change when nothing was substituted', () => {
   const raw = judgeAttempt(expected(112, 1), ['قل', 'الله', 'احد'], {});
   assert.deepEqual(applyStrictSubstitutions(raw), raw);
+});
+
+test('verses the child did not reach are not_reached, not mistakes', () => {
+  const full = expected(112, 1).concat(expected(112, 2), expected(112, 3), expected(112, 4));
+  const judged = expected(112, 1);
+  const r = completeToFullRange(
+    applyStrictSubstitutions(judgeAttempt(judged, ['قل', 'هو', 'الله', 'احد'], {})),
+    full,
+    judged.length,
+  );
+  const tail = r.words.filter((w) => w.expectedIndex >= judged.length);
+  assert.equal(tail.length, full.length - judged.length);
+  assert.ok(tail.every((w) => w.judgment === 'unattempted'));
+  assert.equal(r.correct, 4);
+  assert.equal(Math.round(r.overallPercent), Math.round((100 * 4) / full.length));
 });

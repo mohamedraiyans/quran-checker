@@ -26,3 +26,20 @@ export function applyStrictSubstitutions(result) {
 
   return { ...result, words, correct, uncertain, overallPercent, scorePercent };
 }
+
+// The judge only sees the words the child could have reached. Words after
+// that are added here as "unattempted" (grey, not counted as mistakes), and
+// the overall score is recalculated against the full range.
+export function completeToFullRange(result, expectedWords, judgedCount) {
+  if (judgedCount >= expectedWords.length) return result;
+  const extra = [];
+  for (let i = judgedCount; i < expectedWords.length; i++) {
+    extra.push({ expectedIndex: i, recognizedIndex: null, expected: expectedWords[i], operation: 'unattempted', judgment: 'unattempted' });
+  }
+  const total = expectedWords.length + result.insertions;
+  return {
+    ...result,
+    words: [...result.words, ...extra],
+    overallPercent: total > 0 ? (100 * result.correct) / total : null,
+  };
+}

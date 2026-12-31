@@ -76,6 +76,27 @@
       <div id="corrections" class="corrections"></div>
     </section>
 
+    <section class="card history" aria-labelledby="history-title">
+      <div class="history-head">
+        <h2 id="history-title">Mistake history</h2>
+        <div class="history-tools">
+          <label class="field compact">
+            <span class="sr-only">Show</span>
+            <select id="history-filter">
+              <option value="all">All mistakes</option>
+              <option value="wrong">Wrong words</option>
+              <option value="check">Check this</option>
+              <option value="missed">Missed words</option>
+              <option value="extra">Extra words</option>
+            </select>
+          </label>
+          <button id="clear-history" class="ghost" type="button">Clear</button>
+        </div>
+      </div>
+      <p class="history-note">Saved only in this browser on this computer.</p>
+      <ol id="history-list" class="history-list"></ol>
+    </section>
+
     <footer class="legend" aria-label="Colour key">
       <span class="chip ok">correct</span>
       <span class="chip bad">wrong</span>

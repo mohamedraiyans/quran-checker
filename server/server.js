@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { loadQuranNode } from '../src/quran.js';
 import { RECITERS, DEFAULT_RECITER, verseAudioUrl } from '../src/audio.js';
 import { createRecognizer } from '../src/asr.js';
+import { completeToFullRange } from '../src/judge-policy.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT) || 3000;
@@ -88,19 +89,33 @@ async function handleApi(req, res, url) {
     if (raw.length < 4 || raw.length % 4 !== 0) return send(res, 400, { error: 'bad audio' });
     const pcm = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
 
-    const verses = quran.range(surah, from, surah, to);
-    const expectedWords = [];
-    const verseBoundaries = new Set();
-    for (const v of verses) {
-      verseBoundaries.add(expectedWords.length);
-      for (const w of quran.matchWords(v)) expectedWords.push(w.text);
+    const allVerses = quran.range(surah, from, surah, to);
+    const asr = await recognizer.transcribe(pcm);
+    const identified = asr.surah > 0 ? { surah: asr.surah, ayah: asr.ayah, ayah_end: asr.ayah_end, score: asr.score } : null;
+
+    // Judge only up to the last verse the child recited (as identified). Later
+    // verses are shown as not reached, not as mistakes. If nothing was
+    // identified, or it is a different surah, judge the whole range.
+    let verses = allVerses;
+    if (identified && identified.surah === surah) {
+      const end = Math.min(to, Math.max(identified.ayah_end ?? identified.ayah, from));
+      verses = allVerses.filter((v) => v.a <= end);
     }
 
-    const asr = await recognizer.transcribe(pcm);
-    const judgment = recognizer.judge(expectedWords, asr.transcript ?? '', verseBoundaries);
+    const expectedWords = [];
+    for (const v of allVerses) for (const w of quran.matchWords(v)) expectedWords.push(w.text);
+    const judgedWords = [];
+    const verseBoundaries = new Set();
+    for (const v of verses) {
+      verseBoundaries.add(judgedWords.length);
+      for (const w of quran.matchWords(v)) judgedWords.push(w.text);
+    }
+
+    const judged = recognizer.judge(judgedWords, asr.transcript ?? '', verseBoundaries);
+    const judgment = completeToFullRange(judged, expectedWords, judgedWords.length);
     return send(res, 200, {
       heard: asr.transcript ?? '',
-      identified: asr.surah > 0 ? { surah: asr.surah, ayah: asr.ayah, ayah_end: asr.ayah_end, score: asr.score } : null,
+      identified,
       expectedWords,
       judgment,
     });

@@ -6,7 +6,11 @@ const els = {
   verse: $('verse'), listen: $('listen'), listenLabel: $('listen-label'), status: $('status'),
   result: $('result'), heard: $('heard'), score: $('score'),
   words: $('words'), extra: $('extra'), corrections: $('corrections'),
+  historyList: $('history-list'), historyFilter: $('history-filter'), clearHistory: $('clear-history'),
 };
+
+const HISTORY_KEY = 'quranChecker.sessions.v1';
+const MAX_SESSIONS = 200;
 
 const SILENCE_LEVEL = 0.015; // RMS level below which the room counts as silent
 const TICK_MS = 200;
@@ -173,6 +177,94 @@ async function checkRecording(blob) {
   });
   renderVerses(verses.length); // after Stop, show the whole range
   showResult(data);
+  saveSession(data);
+  renderHistory();
+}
+
+// ---- Mistake history (saved in this browser only) ----
+
+// Turn one check's judgment into a list of mistakes with their verse numbers.
+function mistakesFrom(judgment, verses) {
+  const ayahOfWord = [];
+  verses.forEach((v) => v.words.forEach(() => ayahOfWord.push(v.ayah)));
+  const out = [];
+  let lastIndex = -1;
+  for (const w of judgment.words) {
+    if (w.expectedIndex == null) {
+      // Extra word: place it after the last expected word the child reached.
+      const ayah = ayahOfWord[Math.max(lastIndex, 0)] ?? verses[0]?.ayah ?? 1;
+      out.push({ ayah, kind: 'extra', expected: '', heard: w.observed || '' });
+      continue;
+    }
+    lastIndex = w.expectedIndex;
+    const ayah = ayahOfWord[w.expectedIndex] ?? verses[0]?.ayah ?? 1;
+    if (w.judgment === 'apparent-error') {
+      out.push({ ayah, kind: w.operation === 'omission' ? 'missed' : 'wrong', expected: w.expected || '', heard: w.observed || '' });
+    } else if (w.judgment === 'uncertain') {
+      out.push({ ayah, kind: 'check', expected: w.expected || '', heard: w.observed || '' });
+    }
+  }
+  return out;
+}
+
+function loadSessions() {
+  try {
+    return JSON.parse(localStorage.getItem(HISTORY_KEY)) || [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSession(data) {
+  const sessions = loadSessions();
+  const info = surahs.find((s) => s.number === Number(els.surah.value));
+  sessions.unshift({
+    at: new Date().toISOString(),
+    surah: Number(els.surah.value),
+    surahName: info ? info.transliteration : '',
+    from: Number(els.from.value),
+    to: Number(els.to.value),
+    score: data.judgment.overallPercent == null ? null : Math.round(data.judgment.overallPercent),
+    mistakes: mistakesFrom(data.judgment, verses),
+  });
+  localStorage.setItem(HISTORY_KEY, JSON.stringify(sessions.slice(0, MAX_SESSIONS)));
+}
+
+const KIND_LABEL = { wrong: 'Wrong', check: 'Check this', missed: 'Missed', extra: 'Extra' };
+
+function renderHistory() {
+  const filter = els.historyFilter.value;
+  const rows = [];
+  for (const session of loadSessions()) {
+    for (const m of session.mistakes) {
+      if (filter !== 'all' && m.kind !== filter) continue;
+      rows.push({ session, m });
+    }
+  }
+  if (rows.length === 0) {
+    els.historyList.innerHTML = `<li><span class="empty">${loadSessions().length ? 'No mistakes match this filter.' : 'No mistakes saved yet. Recite and press Stop to see them here.'}</span></li>`;
+    return;
+  }
+  els.historyList.innerHTML = rows
+    .slice(0, 300)
+    .map(({ session, m }) => {
+      const when = new Date(session.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+      const where = `${session.surah}:${m.ayah} ${session.surahName ? '· ' + session.surahName : ''}`;
+      const expected = m.expected ? `<span class="ok">${m.expected}</span>` : '';
+      const heard = m.heard ? `<span class="bad">${m.heard}</span>` : '';
+      const words = m.kind === 'missed' ? `${expected}<small>not said</small>` : m.kind === 'extra' ? `${heard}` : `${expected} → ${heard}`;
+      return `<li>
+        <span class="when">${when}</span>
+        <span class="where">${escapeHtml(where)}</span>
+        <span class="words">${words}</span>
+        <span class="chip ${m.kind === 'wrong' ? 'bad' : m.kind === 'missed' ? 'skip' : m.kind === 'extra' ? 'bad' : 'unsure'}">${KIND_LABEL[m.kind]}</span>
+      </li>`;
+    })
+    .join('');
+}
+
+function escapeHtml(text) {
+  return text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 function showResult({ heard, identified, expectedWords, judgment }) {
@@ -215,6 +307,14 @@ function showResult({ heard, identified, expectedWords, judgment }) {
 }
 
 els.listen.addEventListener('click', toggleListen);
+els.historyFilter.addEventListener('change', renderHistory);
+els.clearHistory.addEventListener('click', () => {
+  if (confirm('Delete all saved mistakes and sessions in this browser?')) {
+    localStorage.removeItem(HISTORY_KEY);
+    renderHistory();
+  }
+});
+renderHistory();
 init().catch((err) => {
   els.status.textContent = `Could not load: ${err.message}`;
 });
