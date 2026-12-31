@@ -1,11 +1,17 @@
 {
   "name": "quran-checker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Quran recitation checker: data layer (text, juz, surah, verse navigation)",
+  "description": "Quran recitation checker for memorization: data, speech recognition, and a local web app",
   "type": "module",
   "scripts": {
+    "fetch-model": "node scripts/fetch-model.mjs",
     "build-data": "node scripts/build-data.mjs",
+    "start": "node server/server.js",
     "test": "node --test test/quran.test.mjs test/audio.test.mjs"
+  },
+  "dependencies": {
+    "@tilawi/quran-asr": "^0.1.0",
+    "onnxruntime-node": "^1.24.3"
   }
 }

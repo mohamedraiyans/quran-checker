@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quran Checker</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>Quran Checker</h1>
+
+    <section class="controls">
+      <label>Surah <select id="surah"></select></label>
+      <label>From ayah <input id="from" type="number" min="1" value="1"></label>
+      <label>To ayah <input id="to" type="number" min="1" value="1"></label>
+      <label>Reciter for correction <select id="reciter"></select></label>
+    </section>
+
+    <section class="verse" id="verse" aria-live="polite"></section>
+
+    <section class="listen">
+      <button id="listen" type="button">Listen</button>
+      <span id="status"></span>
+    </section>
+
+    <section id="result" hidden>
+      <p class="heard"><strong>Heard:</strong> <span id="heard"></span></p>
+      <p id="score"></p>
+      <div id="words" class="words"></div>
+      <div id="extra"></div>
+      <div id="corrections"></div>
+    </section>
+
+    <p class="legend">
+      <span class="ok">correct</span>
+      <span class="bad">wrong</span>
+      <span class="unsure">unsure</span>
+      <span class="skip">not reached</span>
+    </p>
+  </main>
+  <script src="app.js" type="module"></script>
+</body>
+</html>
