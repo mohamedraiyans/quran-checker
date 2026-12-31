@@ -1,17 +1,21 @@
-// Recording, sending audio to the local server, and showing the result.
+// Recording, silence hints, sending audio to the local server, and showing results.
 
 const $ = (id) => document.getElementById(id);
 const els = {
-  surah: $('surah'), from: $('from'), to: $('to'), reciter: $('reciter'),
+  surah: $('surah'), from: $('from'), to: $('to'), reciter: $('reciter'), hint: $('hint'), hintOn: $('hintOn'),
   verse: $('verse'), listen: $('listen'), status: $('status'),
   result: $('result'), heard: $('heard'), score: $('score'),
   words: $('words'), extra: $('extra'), corrections: $('corrections'),
 };
 
+const SILENCE_LEVEL = 0.015; // RMS level below which the room counts as silent
+const TICK_MS = 200;
+
 let surahs = [];
 let verses = [];
 let recorder = null;
 let chunks = [];
+let session = null; // live-listening state while Listen is on
 
 const json = async (url, opts) => {
   const res = await fetch(url, opts);
@@ -29,7 +33,13 @@ async function init() {
   els.surah.value = 112;
   els.from.value = 1;
   els.to.value = 4;
-  for (const el of [els.surah, els.from, els.to, els.reciter]) el.addEventListener('change', loadVerses);
+  els.surah.addEventListener('change', () => {
+    const info = surahs.find((s) => s.number === Number(els.surah.value));
+    els.from.value = 1;
+    els.to.value = info.ayahCount;
+    loadVerses();
+  });
+  for (const el of [els.from, els.to, els.reciter]) el.addEventListener('change', loadVerses);
   await loadVerses();
 }
 
@@ -37,8 +47,8 @@ function clampRange() {
   const info = surahs.find((s) => s.number === Number(els.surah.value));
   els.from.max = info.ayahCount;
   els.to.max = info.ayahCount;
-  let from = Math.max(1, Math.min(Number(els.from.value) || 1, info.ayahCount));
-  let to = Math.max(from, Math.min(Number(els.to.value) || from, info.ayahCount));
+  const from = Math.max(1, Math.min(Number(els.from.value) || 1, info.ayahCount));
+  const to = Math.max(from, Math.min(Number(els.to.value) || from, info.ayahCount));
   els.from.value = from;
   els.to.value = to;
 }
@@ -48,9 +58,17 @@ async function loadVerses() {
   const q = new URLSearchParams({ surah: els.surah.value, from: els.from.value, to: els.to.value, reciter: els.reciter.value });
   const data = await json(`/api/verses?${q}`);
   verses = data.verses;
-  els.verse.textContent = verses.map((v) => `${v.text} ﴿${v.ayah}﴾`).join('  ');
+  renderVerses(verses.length);
   els.result.hidden = true;
   els.status.textContent = '';
+}
+
+// Show verses 1..count of the loaded range (the rest stay hidden until revealed).
+function renderVerses(count) {
+  els.verse.innerHTML = verses
+    .slice(0, count)
+    .map((v) => `<span>${v.text} ﴿${v.ayah}﴾</span>`)
+    .join(' ');
 }
 
 function pickMime() {
@@ -59,8 +77,8 @@ function pickMime() {
 }
 
 async function toggleListen() {
-  if (recorder && recorder.state === 'recording') {
-    recorder.stop();
+  if (session) {
+    stopListening();
     return;
   }
   let stream;
@@ -75,8 +93,6 @@ async function toggleListen() {
   recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   recorder.onstop = async () => {
     stream.getTracks().forEach((t) => t.stop());
-    els.listen.classList.remove('recording');
-    els.listen.textContent = 'Listen';
     els.listen.disabled = true;
     els.status.textContent = 'Checking...';
     try {
@@ -89,10 +105,44 @@ async function toggleListen() {
     }
   };
   recorder.start();
+
+  // Silence detection: reveal one more verse each time the room stays quiet long enough.
+  const ctx = new AudioContext();
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 2048;
+  ctx.createMediaStreamSource(stream).connect(analyser);
+  const buf = new Float32Array(analyser.fftSize);
+  session = { ctx, stream, shown: 1, lastVoice: Date.now(), timer: null };
+  renderVerses(1);
+
+  session.timer = setInterval(() => {
+    analyser.getFloatTimeDomainData(buf);
+    const rms = Math.sqrt(buf.reduce((sum, x) => sum + x * x, 0) / buf.length);
+    const now = Date.now();
+    if (rms > SILENCE_LEVEL) session.lastVoice = now;
+    if (!els.hintOn.checked) return; // hints switched off: keep listening, show nothing extra
+    const silenceMs = Math.max(3, Number(els.hint.value) || 10) * 1000;
+    if (now - session.lastVoice >= silenceMs && session.shown < verses.length) {
+      session.shown += 1;
+      session.lastVoice = now;
+      renderVerses(session.shown);
+      els.status.textContent = `Quiet for a while, so verse ${session.shown} is shown. Keep reciting.`;
+    }
+  }, TICK_MS);
+
   els.listen.classList.add('recording');
   els.listen.textContent = 'Stop';
   els.status.textContent = 'Listening... press Stop when finished.';
   els.result.hidden = true;
+}
+
+function stopListening() {
+  clearInterval(session.timer);
+  session.ctx.close();
+  session = null;
+  els.listen.classList.remove('recording');
+  els.listen.textContent = 'Listen';
+  recorder.stop();
 }
 
 // Decode to 16 kHz mono Float32 (the browser resamples), then send base64 PCM.
@@ -121,6 +171,7 @@ async function checkRecording(blob) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ surah: Number(els.surah.value), from: Number(els.from.value), to: Number(els.to.value), pcm: toBase64(pcm) }),
   });
+  renderVerses(verses.length); // after Stop, show the whole range
   showResult(data);
 }
 
@@ -156,15 +207,11 @@ function showResult({ heard, identified, expectedWords, judgment }) {
   els.score.textContent = `Correct ${judgment.correct} of ${expectedWords.length} words. Score ${pct(judgment.overallPercent)}.${id}`;
   els.extra.textContent = extras.length ? `Extra words said: ${extras.join(' ')}` : '';
 
-  // Corrections: for each verse, offer its audio so the child can hear it again.
   const mistakes = judgment.words.filter((w) => w.judgment === 'apparent-error' || w.judgment === 'uncertain');
-  if (mistakes.length === 0) {
-    els.corrections.innerHTML = '';
-    return;
-  }
-  els.corrections.innerHTML = '<p><strong>Listen to the correct recitation:</strong></p>' + verses
-    .map((v) => `<div class="correction">${v.text} ﴿${v.ayah}﴾<audio controls preload="none" src="${v.audio}"></audio></div>`)
-    .join('');
+  els.corrections.innerHTML = mistakes.length
+    ? '<p><strong>Listen to the correct recitation:</strong></p>' +
+      verses.map((v) => `<div class="correction">${v.text} ﴿${v.ayah}﴾<audio controls preload="none" src="${v.audio}"></audio></div>`).join('')
+    : '';
 }
 
 els.listen.addEventListener('click', toggleListen);

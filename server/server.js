@@ -22,7 +22,8 @@ const recognizer = await createRecognizer(MODEL_DIR);
 
 const send = (res, status, body, type = 'application/json') => {
   res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
-  res.end(typeof body === 'string' ? body : JSON.stringify(body));
+  if (Buffer.isBuffer(body) || typeof body === 'string') return res.end(body);
+  res.end(JSON.stringify(body));
 };
 
 const readBody = (req) =>
