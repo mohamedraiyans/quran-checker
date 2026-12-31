@@ -1,46 +1,89 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>Quran Checker</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%230f4d4a'/%3E%3Cpath d='M8 3l1.4 3.2 3.4.3-2.6 2.2.8 3.3L8 10.9 5 12l.8-3.3L3.2 6.5l3.4-.3z' fill='%23d4af37'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main>
-    <h1>Quran Checker</h1>
+  <header class="site-header">
+    <div class="brand">
+      <span class="emblem" aria-hidden="true">✦</span>
+      <div>
+        <h1>Quran Checker</h1>
+        <p class="subtitle">Check your memorization, one verse at a time</p>
+      </div>
+    </div>
+  </header>
 
-    <section class="controls">
-      <label>Surah <select id="surah"></select></label>
-      <label>From ayah <input id="from" type="number" min="1" value="1"></label>
-      <label>To ayah <input id="to" type="number" min="1" value="1"></label>
-      <label>Reciter <select id="reciter"></select></label>
-      <label class="check"><input id="hintOn" type="checkbox" checked> Show next verse after silence</label>
-      <label>Seconds of silence <input id="hint" type="number" min="3" max="120" value="10"></label>
+  <main class="layout">
+    <section class="card settings" aria-labelledby="settings-title">
+      <h2 id="settings-title">Recitation</h2>
+      <div class="field-grid">
+        <label class="field">
+          <span>Surah</span>
+          <select id="surah"></select>
+        </label>
+        <label class="field">
+          <span>From ayah</span>
+          <input id="from" type="number" min="1" value="1">
+        </label>
+        <label class="field">
+          <span>To ayah</span>
+          <input id="to" type="number" min="1" value="1">
+        </label>
+        <label class="field">
+          <span>Reciter for the correct recitation</span>
+          <select id="reciter"></select>
+        </label>
+      </div>
+
+      <h3>Hints</h3>
+      <div class="field-grid">
+        <label class="toggle">
+          <input id="hintOn" type="checkbox" checked>
+          <span>Show the next verse after a pause</span>
+        </label>
+        <label class="field">
+          <span>Seconds of silence</span>
+          <input id="hint" type="number" min="3" max="120" value="10">
+        </label>
+      </div>
     </section>
 
-    <section class="verse" id="verse" aria-live="polite"></section>
+    <section class="card practice" aria-labelledby="practice-title">
+      <h2 id="practice-title">Practice</h2>
+      <div id="verse" class="verse-panel" aria-live="polite"></div>
 
-    <section class="listen">
-      <button id="listen" type="button">Listen</button>
-      <span id="status"></span>
+      <div class="listen-row">
+        <button id="listen" class="listen-button" type="button">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="listen-label">Listen</span>
+        </button>
+        <p id="status" class="status" role="status"></p>
+      </div>
     </section>
 
-    <section id="result" hidden>
-      <p class="heard"><strong>Heard:</strong> <span id="heard"></span></p>
-      <p id="score"></p>
+    <section id="result" class="card result" aria-labelledby="result-title" hidden>
+      <h2 id="result-title">Result</h2>
+      <p class="heard"><span class="label">You said</span> <span id="heard"></span></p>
+      <p id="score" class="score"></p>
       <div id="words" class="words"></div>
-      <div id="extra"></div>
-      <div id="corrections"></div>
+      <p id="extra" class="extra"></p>
+      <div id="corrections" class="corrections"></div>
     </section>
 
-    <p class="legend">
-      <span class="ok">correct</span>
-      <span class="bad">wrong</span>
-      <span class="unsure">unsure</span>
-      <span class="skip">not reached</span>
-    </p>
+    <footer class="legend" aria-label="Colour key">
+      <span class="chip ok">correct</span>
+      <span class="chip bad">wrong</span>
+      <span class="chip unsure">check this</span>
+      <span class="chip skip">not reached</span>
+    </footer>
   </main>
+
   <script src="app.js" type="module"></script>
 </body>
 </html>

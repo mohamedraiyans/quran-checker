@@ -3,7 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const els = {
   surah: $('surah'), from: $('from'), to: $('to'), reciter: $('reciter'), hint: $('hint'), hintOn: $('hintOn'),
-  verse: $('verse'), listen: $('listen'), status: $('status'),
+  verse: $('verse'), listen: $('listen'), listenLabel: $('listen-label'), status: $('status'),
   result: $('result'), heard: $('heard'), score: $('score'),
   words: $('words'), extra: $('extra'), corrections: $('corrections'),
 };
@@ -67,7 +67,7 @@ async function loadVerses() {
 function renderVerses(count) {
   els.verse.innerHTML = verses
     .slice(0, count)
-    .map((v) => `<span>${v.text} ﴿${v.ayah}﴾</span>`)
+    .map((v) => `<span>${v.text} <span class="end">﴿${v.ayah}﴾</span></span>`)
     .join(' ');
 }
 
@@ -131,7 +131,7 @@ async function toggleListen() {
   }, TICK_MS);
 
   els.listen.classList.add('recording');
-  els.listen.textContent = 'Stop';
+  els.listenLabel.textContent = 'Stop';
   els.status.textContent = 'Listening... press Stop when finished.';
   els.result.hidden = true;
 }
@@ -141,7 +141,7 @@ function stopListening() {
   session.ctx.close();
   session = null;
   els.listen.classList.remove('recording');
-  els.listen.textContent = 'Listen';
+  els.listenLabel.textContent = 'Listen';
   recorder.stop();
 }
 
@@ -210,7 +210,7 @@ function showResult({ heard, identified, expectedWords, judgment }) {
   const mistakes = judgment.words.filter((w) => w.judgment === 'apparent-error' || w.judgment === 'uncertain');
   els.corrections.innerHTML = mistakes.length
     ? '<p><strong>Listen to the correct recitation:</strong></p>' +
-      verses.map((v) => `<div class="correction">${v.text} ﴿${v.ayah}﴾<audio controls preload="none" src="${v.audio}"></audio></div>`).join('')
+      verses.map((v) => `<div class="correction">${v.text} <span class="end">﴿${v.ayah}﴾</span><audio controls preload="none" src="${v.audio}"></audio></div>`).join('')
     : '';
 }
 
