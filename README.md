@@ -8,7 +8,9 @@ Recitation checker for memorization. This folder is the **data layer**: the full
 - `scripts/build-data.mjs`: builds the dataset from the `quran-json` package
 - `src/quran.js`: read-only API (`get`, `surah`, `juz`, `range`, `next`, `prev`, `matchWords`)
 - `src/normalize.js`: Arabic normalization for matching (removes harakat, unifies alef forms)
+- `src/audio.js`: reciter sources (Sudais, Alafasy) and per-verse audio URLs
 - `test/quran.test.mjs`: checks counts, juz boundaries, navigation, and normalization
+- `test/audio.test.mjs`: checks audio URL building
 
 ## Usage
 
@@ -34,4 +36,4 @@ npm test
 
 - Text: `quran-json` 3.1.2 (CC-BY-4.0). The Uthmani text comes from The Noble Qur'an Encyclopedia (quranenc.com). Keep the attribution when the text is published.
 - Juz boundaries: the standard Hafs mushaf divisions, hardcoded in `scripts/build-data.mjs`.
-- Audio (not yet added): the per-verse reciter audio source (for example everyayah.com) is not verified yet, and its license needs checking before publishing.
+- Audio: per-verse MP3s from everyayah.com (Sudais and Alafasy verified: all 6,236 Sudais verses return 200). Audio is streamed or cached on the device, not stored here. Check each reciter's terms before publishing the app publicly.
