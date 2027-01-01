@@ -2,3 +2,7 @@ node_modules/
 models/
 site/
 test/voice/.cache/
+
+# Personal notes and emails: never commit
+private/
+CLAUDE.md
