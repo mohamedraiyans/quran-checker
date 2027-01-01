@@ -230,7 +230,7 @@ async function toggleListen() {
     const now = Date.now();
     if (rms > SILENCE_LEVEL) session.lastVoice = now;
     if (!els.hintOn.checked) return; // hints switched off: keep listening, show nothing extra
-    const silenceMs = Math.max(3, Number(els.hint.value) || 10) * 1000;
+    const silenceMs = Math.max(3, Number(els.hint.value) || 5) * 1000;
     if (now - session.lastVoice >= silenceMs && session.shown < verses.length) {
       session.shown += 1;
       session.lastVoice = now;
@@ -322,7 +322,7 @@ async function listenLive(stream) {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ ...range, ...body }),
       }),
-      hintSeconds: () => (els.hintOn.checked ? Math.max(3, Number(els.hint.value) || 10) : null),
+      hintSeconds: () => (els.hintOn.checked ? Math.max(3, Number(els.hint.value) || 5) : null),
       onAccepted: (indices, unsure) => {
         for (const { index, observed } of unsure) {
           if (!marks.has(index)) marks.set(index, { operation: 'substitution', judgment: 'uncertain', observed });
@@ -346,11 +346,11 @@ async function listenLive(stream) {
       onResume: (ayah) => {
         els.status.textContent = `Now repeat verse ${ayah}.`;
       },
-      onQuiet: () => {
-        if (shown >= verses.length) return;
-        shown += 1;
+      onPrompt: (verseIndex) => {
+        shown = Math.max(shown, verseIndex + 1);
         renderVerses(shown);
-        els.status.textContent = `Quiet for a while, so verse ${shown} is shown. Keep reciting.`;
+        els.correction.hidden = true;
+        els.status.textContent = `Listen to verse ${verses[verseIndex].ayah}...`;
       },
       onError: (err) => {
         els.status.textContent = `Error: ${err.message}`;

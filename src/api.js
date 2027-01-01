@@ -54,7 +54,9 @@ export function createApi({ quran, recognizer }) {
     let step = await read(pcm);
     // The model can misread a correct word, so ask it again with the clip
     // shifted by some silence before the reciter is allowed to interrupt.
-    if (step.mistake) {
+    // On a slow device (quick) that second reading is left out for skipped
+    // words, which are rarely a misreading, so the reciter starts sooner.
+    if (step.mistake && !(body.quick === true && step.mistake.operation === 'omission')) {
       const padded = new Float32Array(pcm.length + 16000);
       padded.set(pcm, 8000);
       step = secondOpinion(step, await read(padded));
