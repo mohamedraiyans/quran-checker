@@ -5,12 +5,14 @@ const RATE = 16000;
 const TICK_MS = 100;
 const SILENCE_LEVEL = 0.01; // RMS below this counts as silent
 const MIN_VOICE_MS = 300; // less than this is a click or a breath
-const PAUSE_MS = 800; // silence that ends a stretch
+const PAUSE_MS = 600; // silence that ends a stretch
 const INTERIM_SECONDS = 1.5; // how much new audio before an early check
 const MAX_SECONDS = 20; // cut a stretch here even without a pause
+const TAIL_SECONDS = 0.25; // silence kept after the last sound
 const PREROLL_SECONDS = 0.5; // silence kept so the first sound is not clipped
 const SLOW_CHECK_MS = 2500; // slower than this, check only at pauses
-const MAX_CORRECTIONS = 3; // then let the child move past that word
+const MAX_CORRECTIONS = 3;
+const MAX_PROMPTS = 2; // times a verse is recited to a silent child // then let the child move past that word
 
 // Average down from the microphone's rate to 16 kHz.
 function resample(input, from) {
@@ -45,11 +47,13 @@ export async function startLive(opts) {
   const player = new Audio();
   const corrections = new Map(); // word index -> times corrected
   const done = new Set(); // words already said correctly; never corrected again
+  const prompts = new Map(); // verse index -> times recited after a silence
   let position = 0;
   let chunks = [];
   let length = 0; // samples (at the microphone's rate) in the current stretch
   let voicedMs = 0;
   let checkedLength = 0;
+  let voicedEnd = 0; // where the last sound in the stretch ends
   let lastVoice = Date.now();
   let quietSince = Date.now();
   let epoch = 0; // bumped to drop answers about audio from before a correction
@@ -65,6 +69,7 @@ export async function startLive(opts) {
     length = 0;
     voicedMs = 0;
     checkedLength = 0;
+    voicedEnd = 0;
   };
 
   node.port.onmessage = ({ data }) => {
@@ -75,6 +80,7 @@ export async function startLive(opts) {
     if (rms > SILENCE_LEVEL) {
       voicedMs += (data.length / ctx.sampleRate) * 1000;
       lastVoice = quietSince = Date.now();
+      voicedEnd = length;
     } else if (voicedMs === 0) {
       while (chunks.length && length - chunks[0].length >= PREROLL_SECONDS * ctx.sampleRate) length -= chunks.shift().length;
     }
@@ -87,7 +93,9 @@ export async function startLive(opts) {
       joined.set(c, at);
       at += c.length;
     }
-    return resample(joined, ctx.sampleRate);
+    // Less audio is quicker to check, so drop most of the trailing silence.
+    const end = Math.min(length, voicedEnd + Math.round(TAIL_SECONDS * ctx.sampleRate));
+    return resample(joined.subarray(0, end), ctx.sampleRate);
   };
 
   const play = (verse) =>
@@ -120,6 +128,26 @@ export async function startLive(opts) {
     const verseIndex = verseOfWord[mistake.index];
     position = verseOfWord.indexOf(verseIndex); // repeat from the start of the verse
     opts.onMistake(mistake);
+    await reciteThenResume(verseIndex);
+  }
+
+  // The child has gone quiet: recite the verse they need next.
+  async function prompt() {
+    const next = done.size ? Math.max(...done) + 1 : 0;
+    if (next >= total) return;
+    const verseIndex = verseOfWord[next];
+    const times = (prompts.get(verseIndex) ?? 0) + 1;
+    if (times > MAX_PROMPTS) return;
+    prompts.set(verseIndex, times);
+    epoch += 1;
+    playing = true;
+    clear();
+    position = verseOfWord.indexOf(verseIndex);
+    opts.onPrompt(verseIndex);
+    await reciteThenResume(verseIndex);
+  }
+
+  async function reciteThenResume(verseIndex) {
     if (stopped) return;
     await play(verses[verseIndex]);
     clear();
@@ -140,7 +168,7 @@ export async function startLive(opts) {
         const stuck = [...corrections].filter(([, n]) => n >= MAX_CORRECTIONS).map(([i]) => i);
         const ignore = [...done, ...stuck];
         const started = Date.now();
-        const step = await opts.check({ pcm: toBase64(pcm), position, final, ignore });
+        const step = await opts.check({ pcm: toBase64(pcm), position, final, ignore, quick: lastCheckMs >= SLOW_CHECK_MS });
         lastCheckMs = Date.now() - started;
         if (sentEpoch !== epoch) return;
         step.accepted.forEach((i) => done.add(i));
@@ -171,9 +199,10 @@ export async function startLive(opts) {
       clear(); // just a click
     }
     const hint = opts.hintSeconds();
-    if (hint && now - quietSince >= hint * 1000) {
+    // Not while a stretch is still being checked: the child may have said it.
+    if (hint && !playing && pending === 0 && voicedMs < MIN_VOICE_MS && now - quietSince >= hint * 1000) {
       quietSince = now;
-      opts.onQuiet();
+      prompt();
     }
   }, TICK_MS);
 
