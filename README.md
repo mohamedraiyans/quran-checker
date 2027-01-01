@@ -56,6 +56,20 @@ To stop the app, press `Ctrl+C` in the terminal.
 
 ---
 
+## The in-browser version (experimental)
+
+The same app can run with no server: the speech model runs inside the page, so it can be hosted on a static host such as GitHub Pages.
+
+```bash
+npm install
+npm run build:site   # writes the site into site/
+npm run serve:site   # try it at http://localhost:3200
+```
+
+The first visit downloads about 104 MB of model files from Hugging Face; the browser keeps them for later visits. It is slower than the local server: on a 2-core i3 laptop one check took about 3 seconds, against about 1 second, so corrections arrive later.
+
+---
+
 ## 4. How it works
 
 ```

@@ -2,6 +2,7 @@
 
 import { computeSurahStatus, BANDS } from './progress.js';
 import { startLive } from './live.js';
+import { json, prepare } from './api.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -34,13 +35,6 @@ let recorder = null;
 let chunks = [];
 let session = null; // live-listening state while Listen is on
 
-const json = async (url, opts) => {
-  const res = await fetch(url, opts);
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error || `request failed (${res.status})`);
-  return body;
-};
-
 async function init() {
   surahs = await json('/api/surahs');
   els.surah.innerHTML = surahs.map((s) => `<option value="${s.number}">${s.number}. ${s.transliteration}</option>`).join('');
@@ -59,6 +53,12 @@ async function init() {
   for (const el of [els.from, els.to, els.reciter]) el.addEventListener('change', loadVerses);
   await loadVerses();
   renderSurahList();
+
+  // The in-browser version downloads the speech model before it can listen.
+  els.listen.disabled = true;
+  await prepare((message) => (els.status.textContent = message));
+  els.listen.disabled = false;
+  els.status.textContent = '';
 }
 
 // ---- Surah list with status ----

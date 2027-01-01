@@ -9,6 +9,7 @@ const PAUSE_MS = 800; // silence that ends a stretch
 const INTERIM_SECONDS = 1.5; // how much new audio before an early check
 const MAX_SECONDS = 20; // cut a stretch here even without a pause
 const PREROLL_SECONDS = 0.5; // silence kept so the first sound is not clipped
+const SLOW_CHECK_MS = 2500; // slower than this, check only at pauses
 const MAX_CORRECTIONS = 3; // then let the child move past that word
 
 // Average down from the microphone's rate to 16 kHz.
@@ -53,6 +54,7 @@ export async function startLive(opts) {
   let quietSince = Date.now();
   let epoch = 0; // bumped to drop answers about audio from before a correction
   let pending = 0;
+  let lastCheckMs = 0;
   let queue = Promise.resolve();
   let playing = false;
   let stopped = false;
@@ -137,7 +139,9 @@ export async function startLive(opts) {
         if (sentEpoch !== epoch) return;
         const stuck = [...corrections].filter(([, n]) => n >= MAX_CORRECTIONS).map(([i]) => i);
         const ignore = [...done, ...stuck];
+        const started = Date.now();
         const step = await opts.check({ pcm: toBase64(pcm), position, final, ignore });
+        lastCheckMs = Date.now() - started;
         if (sentEpoch !== epoch) return;
         step.accepted.forEach((i) => done.add(i));
         opts.onAccepted(step.accepted, step.unsure);
@@ -162,7 +166,7 @@ export async function startLive(opts) {
     const seconds = length / ctx.sampleRate;
     if (voicedMs >= MIN_VOICE_MS) {
       if (now - lastVoice >= PAUSE_MS || seconds >= MAX_SECONDS) send(true);
-      else if (pending === 0 && (length - checkedLength) / ctx.sampleRate >= INTERIM_SECONDS) send(false);
+      else if (pending === 0 && lastCheckMs < SLOW_CHECK_MS && (length - checkedLength) / ctx.sampleRate >= INTERIM_SECONDS) send(false);
     } else if (voicedMs > 0 && now - lastVoice >= PAUSE_MS) {
       clear(); // just a click
     }

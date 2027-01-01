@@ -237,3 +237,6 @@ button.ghost:hover { background: var(--gold-soft); }
 
 [hidden] { display: none !important; }
 .live-correction p { direction: ltr; }
+
+.credits { grid-column: 1 / -1; font-size: .75rem; color: var(--muted); text-align: center; }
+.credits a { color: inherit; }
