@@ -2,7 +2,7 @@
 
 A memorization checker for the Quran. You recite, the app listens, marks each word as correct, wrong, unsure, or not reached, and lets you hear the correct verse in a chosen reciter's voice.
 
-It is built for a child memorizing surahs, and later for a wider audience of students (Hafiz). Today it runs as a **web app on your own computer**. The same recognizer and data can later power Android and iOS apps.
+It is built for a child memorizing surahs, and later for a wider audience of students (Hafiz). Today it runs as a **web app**, on your own computer or as a [public test site](https://mohamedraiyans.github.io/quran-checker/) (the in-browser version). The same recognizer and data can later power Android and iOS apps.
 
 ---
 
@@ -22,7 +22,7 @@ git clone https://github.com/mohamedraiyans/quran-checker.git
 cd quran-checker
 npm install              # installs the recognizer and its runtime (a few minutes)
 npm run fetch-model      # downloads the speech model from Hugging Face (about 110 MB)
-npm test                 # optional: runs 17 checks, should all pass
+npm test                 # optional: the checks should all pass
 npm start                # starts the app
 ```
 
@@ -37,7 +37,7 @@ To stop the app, press `Ctrl+C` in the terminal.
 ## 3. How to use the page
 
 1. **Choose the surah** (for example, 112 Al-Ikhlas), or **Any surah: just start reciting**. With Any surah, start anywhere in the Quran: the app finds the verse from your first words, then follows and corrects you to the end of that surah. Very short openings, and verses that occur more than once, may need more words.
-2. **Set From ayah and To ayah.** Choosing a surah sets To to its last verse, so the whole surah is checked.
+2. **Set From ayah and To ayah** (not needed with Any surah). Choosing a surah sets To to its last verse, so the whole surah is checked.
 3. **Choose the reciter** for the correct recitation (Sudais or Alafasy).
 4. **Hints (optional):**
    - Tick **Help me with the next verse after a pause** so that, each time he goes quiet, the reciter says the next verse aloud and it appears (with **Correct me while I recite** off, it only appears). A verse is recited at most twice.
@@ -52,7 +52,7 @@ To stop the app, press `Ctrl+C` in the terminal.
    - **Extra words** he said that are not in the verse.
    - **The correct recitation:** play any verse in the chosen reciter's voice.
 
-**Tip:** when a verse plays back, use headphones or wait until he has finished. Otherwise the microphone may pick up the reciter, though the check happens only after Stop.
+The app stops listening while it plays the reciter, so the microphone does not hear it as your recitation.
 
 ---
 
@@ -101,7 +101,10 @@ Verse audio ◄── everyayah.com (reciter's MP3 for each verse)
 
 | Path | What it is |
 |---|---|
-| `server/server.js` | Local web server and API (`/api/surahs`, `/api/reciters`, `/api/verses`, `/api/check`) |
+| `server/server.js` | Local web server |
+| `src/api.js` | The API, shared by the server and the in-browser version |
+| `web/`, `scripts/build-site.mjs` | The in-browser version |
+| `public/word.js` | The box for hearing a word |
 | `public/index.html`, `app.js`, `style.css` | The web page |
 | `public/fonts/` | Amiri Quran font (offline) |
 | `src/follow.js`, `public/live.js` | Live correction while reciting |
@@ -130,8 +133,8 @@ Work through these in order. Note anything that does not match.
 2. **A wrong word:** recite Al-Ikhlas 1 but say *احد* as *صمد*. Expect that word red.
 3. **A slipped word:** recite *قل الله احد* (skipping *هو*). Expect *هو* red, as an omission.
 4. **The *يلد / يولد* case:** surah 112, verses 3–4. Say *لم يلد ولم يلد* instead of *ولم يولد*. Expect the last word amber or red, not green.
-5. **Silence hint:** tick the hint, set 10 seconds. Recite verse 1, then stay silent. After about 10 seconds, verse 2 should appear. Then continue reciting.
-6. **Hint off:** untick the hint box. Stay silent. Nothing should appear.
+5. **Silence help:** tick it, set 5 seconds. Recite verse 1, then stay silent. After about 5 seconds the reciter should say verse 2. Then repeat it.
+6. **Help off:** untick the box. Stay silent. Nothing should happen.
 7. **Other reciter:** switch to Alafasy, press Stop after a recitation, and check that the correct verse plays in his voice.
 8. **Your son's recitation:** the same checks, with him reciting. Note which words come out amber or red when he was actually correct. That tells us how well the app works for children, which is the important number.
 
@@ -150,13 +153,13 @@ Please send back what happened for each step, including any surprises. For examp
 | `ASR assets not found` | Run `npm run fetch-model`. |
 | `download failed` during fetch | Check the internet connection and run `npm run fetch-model` again. |
 | Install fails on `onnxruntime-node` | Make sure you have Node 22 or newer, then run `npm install` again. |
-| Works on the computer but not on the phone | Phones need a secure (HTTPS) address for the microphone. This is planned for the phone version. |
+| Works on the computer but not on the phone | Phones need a secure (HTTPS) address for the microphone: use the public test site. |
 
 ---
 
 ## 8. Limits and next steps
 
-- **Computer only, for now.** Phone access needs a hosted HTTPS server or the mobile app, which comes later.
+- **Speed on the public site.** The model runs in the browser, and answers took about 4 to 14 seconds on a 2-core laptop.
 - **Recognition accuracy** has been checked with typed tests and one clean recording. It still needs your own voice and your son's voice (section 6).
 - **No accounts or progress history** yet. Planned for the Hafiz version.
 - **Reciters:** adding one means one more entry in `src/audio.js`, once you have its audio source and its terms.
