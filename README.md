@@ -40,7 +40,7 @@ To stop the app, press `Ctrl+C` in the terminal.
 2. **Set From ayah and To ayah** (not needed with Any surah). Choosing a surah sets To to its last verse, so the whole surah is checked.
 3. **Choose the reciter** for the correct recitation (Sudais or Alafasy).
 4. **Hints (optional):**
-   - Tick **Help me with the next verse after a pause** so that, each time he goes quiet, the reciter says the next verse aloud and it appears (with **Correct me while I recite** off, it only appears). A verse is recited at most twice.
+   - Tick **Say the next verse when I pause** so that, each time he goes quiet, the reciter says the next verse aloud and it appears (with **Correct me while I recite** off, it only appears). A verse is recited at most twice.
    - Set **Seconds of silence** (default 5). He can set 5, 20, or anything from 3 to 120.
    - Untick it to switch hints off. The app then only listens.
 5. **Correct me while I recite** (ticked by default): soon after a word is wrong or skipped, the app stops listening, plays that verse in the chosen reciter's voice, then waits for the child to repeat it. A near miss (one the app is not sure about) is only marked amber, unless the child swapped in another word from the passage. A word is corrected at most three times, then the child can move on. The first slip is still saved in the history. Untick it to be checked only after Stop.
