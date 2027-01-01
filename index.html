@@ -11,22 +11,24 @@
 <body>
   <header class="site-header">
     <div class="brand">
-      <span class="emblem" aria-hidden="true">✦</span>
+      <span class="emblem" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 2l2.2 5 5-2.2-2.2 5L22 12l-5 2.2 2.2 5-5-2.2L12 22l-2.2-5-5 2.2 2.2-5L2 12l5-2.2-2.2-5 5 2.2z"/></svg>
+      </span>
       <div>
         <h1>Quran Checker</h1>
-        <p class="subtitle">Check your memorization, one verse at a time</p>
+        <p class="subtitle">Memorize with a patient listener</p>
       </div>
     </div>
   </header>
 
   <main class="layout">
-    <section class="card settings" aria-labelledby="settings-title">
-      <h2 id="settings-title">Recitation</h2>
-      <div class="field-grid">
-        <label class="field">
-          <span>Surah</span>
-          <select id="surah"></select>
-        </label>
+    <aside class="card settings" aria-labelledby="settings-title">
+      <h2 id="settings-title">Settings</h2>
+      <label class="field">
+        <span>Surah</span>
+        <select id="surah"></select>
+      </label>
+      <div class="range">
         <label class="field">
           <span>From ayah</span>
           <input id="from" type="number" min="1" value="1">
@@ -35,44 +37,42 @@
           <span>To ayah</span>
           <input id="to" type="number" min="1" value="1">
         </label>
-        <label class="field">
-          <span>Reciter for the correct recitation</span>
-          <select id="reciter"></select>
-        </label>
       </div>
+      <label class="field">
+        <span>Reciter</span>
+        <select id="reciter"></select>
+      </label>
 
-      <h3>Correction</h3>
-      <div class="field-grid">
+      <div class="group">
         <label class="toggle">
-          <input id="liveOn" type="checkbox" checked>
           <span>Correct me while I recite</span>
+          <input id="liveOn" type="checkbox" role="switch" checked>
         </label>
-      </div>
-
-      <h3>Hints</h3>
-      <div class="field-grid">
         <label class="toggle">
-          <input id="hintOn" type="checkbox" checked>
-          <span>Help me with the next verse after a pause</span>
+          <span>Say the next verse when I pause</span>
+          <input id="hintOn" type="checkbox" role="switch" checked>
         </label>
-        <label class="field">
+        <label class="field inline">
           <span>Seconds of silence</span>
           <input id="hint" type="number" min="3" max="120" value="5">
         </label>
       </div>
-    </section>
+    </aside>
 
+    <div class="content">
     <section class="card practice" aria-labelledby="practice-title">
-      <h2 id="practice-title">Practice</h2>
-      <div class="verse-tools">
-        <button id="toggle-hide" class="ghost" type="button" aria-pressed="false">Hide text</button>
-        <span class="history-note">Hide the verses to recite from memory.</span>
+      <div class="card-head">
+        <h2 id="practice-title">Practice</h2>
+        <button id="toggle-hide" class="ghost" type="button" aria-pressed="false" title="Hide the verses to recite from memory">Hide text</button>
       </div>
       <div id="verse" class="verse-panel" aria-live="polite"></div>
 
       <div class="listen-row">
         <button id="listen" class="listen-button" type="button">
-          <span class="dot" aria-hidden="true"></span>
+          <span class="mic" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="30" height="30" class="icon-mic"><path fill="currentColor" d="M12 15a3.5 3.5 0 003.500-3.500v-5a3.500 3.500 0 10-7 0v5A3.500 3.500 0 0012 15zm6-3.500a1 1 0 10-2 0 4 4 0 01-8 0 1 1 0 10-2 0 6 6 0 005 5.910V20H8.500a1 1 0 100 2h7a1 1 0 100-2H13v-2.590a6 6 0 005-5.910z"/></svg>
+            <svg viewBox="0 0 24 24" width="26" height="26" class="icon-stop"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/></svg>
+          </span>
           <span id="listen-label">Listen</span>
         </button>
         <p id="status" class="status" role="status"></p>
@@ -88,6 +88,12 @@
       <div id="words" class="words"></div>
       <p id="extra" class="extra"></p>
       <div id="corrections" class="corrections"></div>
+      <div class="legend" aria-label="Colour key">
+        <span class="chip ok">correct</span>
+        <span class="chip bad">wrong</span>
+        <span class="chip unsure">check this</span>
+        <span class="chip skip">not reached</span>
+      </div>
     </section>
 
     <section class="card history" aria-labelledby="history-title">
@@ -130,12 +136,7 @@
       <p class="history-note">Learned = the last check of the whole surah scored 90% or more. Colours show how long ago that was.</p>
     </section>
 
-    <footer class="legend" aria-label="Colour key">
-      <span class="chip ok">correct</span>
-      <span class="chip bad">wrong</span>
-      <span class="chip unsure">check this</span>
-      <span class="chip skip">not reached</span>
-    </footer>
+    </div>
 
     <p class="credits">Speech model: <a href="https://huggingface.co/muhdur/tilawi-fastconformer-quran">tilawi-fastconformer-quran</a> (CC-BY-4.0). Recognizer: @tilawi/quran-asr (MIT). Quran text: quran-json (CC-BY-4.0) and <a href="https://tanzil.net">Tanzil</a> (CC-BY-3.0). Verse audio: everyayah.com.</p>
   </main>
