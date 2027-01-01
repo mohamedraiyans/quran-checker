@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { loadQuranNode } from '../src/quran.js';
 import { RECITERS, DEFAULT_RECITER, verseAudioUrl } from '../src/audio.js';
 import { createRecognizer } from '../src/asr.js';
+import { detectSpeech } from '@tilawi/quran-asr';
+import { followRecitation, secondOpinion } from '../src/follow.js';
 import { completeToFullRange } from '../src/judge-policy.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -72,7 +74,8 @@ async function handleApi(req, res, url) {
     }));
     return send(res, 200, { surah, from, to, verses });
   }
-  if (req.method === 'POST' && url.pathname === '/api/check') {
+  const live = url.pathname === '/api/follow';
+  if (req.method === 'POST' && (live || url.pathname === '/api/check')) {
     let body;
     try {
       body = JSON.parse(await readBody(req));
@@ -90,6 +93,32 @@ async function handleApi(req, res, url) {
     const pcm = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
 
     const allVerses = quran.range(surah, from, surah, to);
+    if (live) {
+      const expected = [];
+      const verseStarts = [];
+      for (const v of allVerses) {
+        verseStarts.push(expected.length);
+        for (const w of quran.matchWords(v)) expected.push(w.text);
+      }
+      const { position, final, ignore } = body;
+      if (!Number.isInteger(position) || position < 0 || position > expected.length) return send(res, 400, { error: 'bad position' });
+      // On silence the model can invent a word, so skip clips without speech.
+      const read = async (audio) => {
+        const heard = (await recognizer.transcribe(audio)).transcript ?? '';
+        const step = followRecitation({ expected, verseStarts, position, heard, final: final === true, ignore: Array.isArray(ignore) ? ignore : [] });
+        return { heard, ...step };
+      };
+      if (!detectSpeech(pcm)) return send(res, 200, { heard: '', position, accepted: [], unsure: [], mistake: null });
+      let step = await read(pcm);
+      // The model can misread a correct word, so ask it again with the clip
+      // shifted by some silence before the reciter is allowed to interrupt.
+      if (step.mistake) {
+        const padded = new Float32Array(pcm.length + 16000);
+        padded.set(pcm, 8000);
+        step = secondOpinion(step, await read(padded));
+      }
+      return send(res, 200, step);
+    }
     const asr = await recognizer.transcribe(pcm);
     const identified = asr.surah > 0 ? { surah: asr.surah, ayah: asr.ayah, ayah_end: asr.ayah_end, score: asr.score } : null;
 

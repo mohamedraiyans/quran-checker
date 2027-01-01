@@ -1,6 +1,7 @@
 // Recording, silence hints, sending audio to the local server, and showing results.
 
 import { computeSurahStatus, BANDS } from './progress.js';
+import { startLive } from './live.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -9,6 +10,7 @@ const els = {
   result: $('result'), heard: $('heard'), score: $('score'),
   words: $('words'), extra: $('extra'), corrections: $('corrections'),
   historyList: $('history-list'), historyFilter: $('history-filter'), clearHistory: $('clear-history'),
+  liveOn: $('liveOn'), correction: $('correction'), liveWords: $('live-words'),
 };
 
 const HISTORY_KEY = 'quranChecker.sessions.v1';
@@ -125,6 +127,8 @@ async function loadVerses() {
   verses = data.verses;
   renderVerses(verses.length);
   els.result.hidden = true;
+  els.correction.hidden = true;
+  els.liveWords.hidden = true;
   els.status.textContent = '';
 }
 
@@ -157,7 +161,25 @@ function pickMime() {
   return options.find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
 }
 
+let live = null; // live-correction session while Listen is on
+
+// The range and reciter must not change while a recitation is being followed.
+function lockSettings(locked) {
+  for (const el of [els.surah, els.from, els.to, els.reciter, els.liveOn]) el.disabled = locked;
+  document.getElementById('surah-rows').inert = locked;
+}
+
+function setRecording(on) {
+  els.listen.classList.toggle('recording', on);
+  els.listenLabel.textContent = on ? 'Stop' : 'Listen';
+  lockSettings(on);
+}
+
 async function toggleListen() {
+  if (live) {
+    await live.stop();
+    return;
+  }
   if (session) {
     stopListening();
     return;
@@ -169,6 +191,12 @@ async function toggleListen() {
     els.status.textContent = 'Microphone access was denied.';
     return;
   }
+  if (els.liveOn.checked) {
+    await listenLive(stream);
+    return;
+  }
+  els.correction.hidden = true;
+  els.liveWords.hidden = true;
   chunks = [];
   recorder = new MediaRecorder(stream, pickMime() ? { mimeType: pickMime() } : undefined);
   recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
@@ -211,8 +239,7 @@ async function toggleListen() {
     }
   }, TICK_MS);
 
-  els.listen.classList.add('recording');
-  els.listenLabel.textContent = 'Stop';
+  setRecording(true);
   els.status.textContent = 'Listening... press Stop when finished.';
   els.result.hidden = true;
 }
@@ -221,9 +248,127 @@ function stopListening() {
   clearInterval(session.timer);
   session.ctx.close();
   session = null;
-  els.listen.classList.remove('recording');
-  els.listenLabel.textContent = 'Listen';
+  setRecording(false);
   recorder.stop();
+}
+
+// ---- Live correction: the reciter steps in as soon as a word is wrong ----
+
+async function listenLive(stream) {
+  const expectedWords = verses.flatMap((v) => v.words);
+  const range = { surah: Number(els.surah.value), from: Number(els.from.value), to: Number(els.to.value) };
+  const verseOfWord = verses.flatMap((v, i) => v.words.map(() => i));
+  const marks = new Map(); // word index -> first judgment of that word
+  let shown = 1;
+
+  const renderLiveWords = () => {
+    els.liveWords.hidden = marks.size === 0;
+    els.liveWords.innerHTML = [...marks.keys()]
+      .sort((a, b) => a - b)
+      .map((i) => `<span class="${marks.get(i).judgment === 'correct' ? 'ok' : marks.get(i).judgment === 'uncertain' ? 'unsure' : 'bad'}">${expectedWords[i]}</span>`)
+      .join('');
+  };
+
+  const showCorrection = (mistake) => {
+    const i = verseOfWord[mistake.index];
+    const first = verseOfWord.indexOf(i);
+    const verse = verses[i];
+    const words = verse.words.map((w, n) => (first + n === mistake.index ? `<mark>${w}</mark>` : w)).join(' ');
+    const what = mistake.operation === 'omission' ? 'You skipped the marked word.' : `I heard “${escapeHtml(mistake.observed)}”.`;
+    els.correction.innerHTML = `<p>${what} Listen to verse ${verse.ayah}:</p>${words} <span class="end">﴿${verse.ayah}﴾</span>`;
+    els.correction.hidden = false;
+    shown = Math.max(shown, i + 1);
+    renderVerses(shown);
+  };
+
+  const finish = () => {
+    live = null;
+    setRecording(false);
+    const words = expectedWords.map((expected, i) => ({
+      expectedIndex: i,
+      expected,
+      ...(marks.get(i) ?? { operation: 'unattempted', judgment: 'unattempted' }),
+    }));
+    const correct = words.filter((w) => w.judgment === 'correct').length;
+    els.correction.hidden = true;
+    els.liveWords.hidden = true;
+    els.status.textContent = '';
+    renderVerses(verses.length);
+    if (marks.size === 0) {
+      els.status.textContent = 'I did not hear any of these verses.';
+      return;
+    }
+    const data = { expectedWords, judgment: { words, correct, overallPercent: (100 * correct) / expectedWords.length } };
+    showResult(data);
+    saveSession(data);
+    renderHistory();
+    renderSurahList();
+  };
+
+  setRecording(true);
+  els.result.hidden = true;
+  els.correction.hidden = true;
+  els.liveWords.hidden = true;
+  renderVerses(1);
+  els.status.textContent = 'Listening... recite now.';
+
+  try {
+    live = await startLive({
+      stream,
+      verses,
+      verseOfWord,
+      check: (body) => json('/api/follow', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...range, ...body }),
+      }),
+      hintSeconds: () => (els.hintOn.checked ? Math.max(3, Number(els.hint.value) || 10) : null),
+      onAccepted: (indices, unsure) => {
+        for (const { index, observed } of unsure) {
+          if (!marks.has(index)) marks.set(index, { operation: 'substitution', judgment: 'uncertain', observed });
+        }
+        for (const i of indices) if (!marks.has(i)) marks.set(i, { operation: 'match', judgment: 'correct' });
+        if (indices.length) {
+          shown = Math.max(shown, verseOfWord[Math.max(...indices)] + 1);
+          renderVerses(shown);
+        }
+        renderLiveWords();
+      },
+      onMistake: (mistake) => {
+        // The first slip is what gets saved, even if the repeat is correct.
+        if (!marks.has(mistake.index) || marks.get(mistake.index).judgment === 'correct') {
+          marks.set(mistake.index, { operation: mistake.operation, judgment: mistake.judgment, observed: mistake.observed });
+        }
+        renderLiveWords();
+        showCorrection(mistake);
+        els.status.textContent = 'Listen to the reciter...';
+      },
+      onResume: (ayah) => {
+        els.status.textContent = `Now repeat verse ${ayah}.`;
+      },
+      onQuiet: () => {
+        if (shown >= verses.length) return;
+        shown += 1;
+        renderVerses(shown);
+        els.status.textContent = `Quiet for a while, so verse ${shown} is shown. Keep reciting.`;
+      },
+      onError: (err) => {
+        els.status.textContent = `Error: ${err.message}`;
+      },
+      onStopping: () => {
+        els.listen.disabled = true;
+        els.status.textContent = 'Checking...';
+      },
+      onStopped: () => {
+        els.listen.disabled = false;
+        finish();
+      },
+    });
+  } catch (err) {
+    stream.getTracks().forEach((t) => t.stop());
+    setRecording(false);
+    els.status.textContent = `Error: ${err.message}`;
+  }
 }
 
 // Decode to 16 kHz mono Float32 (the browser resamples), then send base64 PCM.
@@ -348,6 +493,7 @@ function escapeHtml(text) {
 function showResult({ heard, identified, expectedWords, judgment }) {
   els.result.hidden = false;
   els.heard.textContent = heard || '(nothing recognized)';
+  els.heard.parentElement.hidden = heard === undefined; // live mode has no single transcript
 
   const byExpected = new Map();
   const extras = [];

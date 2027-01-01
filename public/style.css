@@ -230,3 +230,10 @@ button.ghost:hover { background: var(--gold-soft); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.live-correction { margin-top: 1rem; }
+.live-correction p { margin: 0 0 .5rem; font-size: .9rem; }
+.live-correction mark { background: #7a2b2b; color: #fff; border-radius: .3rem; padding: 0 .25rem; }
+
+[hidden] { display: none !important; }
+.live-correction p { direction: ltr; }

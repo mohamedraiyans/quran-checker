@@ -41,6 +41,14 @@
         </label>
       </div>
 
+      <h3>Correction</h3>
+      <div class="field-grid">
+        <label class="toggle">
+          <input id="liveOn" type="checkbox" checked>
+          <span>Correct me while I recite</span>
+        </label>
+      </div>
+
       <h3>Hints</h3>
       <div class="field-grid">
         <label class="toggle">
@@ -69,6 +77,8 @@
         </button>
         <p id="status" class="status" role="status"></p>
       </div>
+      <div id="correction" class="correction live-correction" role="alert" hidden></div>
+      <div id="live-words" class="words" hidden></div>
     </section>
 
     <section id="result" class="card result" aria-labelledby="result-title" hidden>

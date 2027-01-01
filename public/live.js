@@ -1,0 +1,190 @@
+// Follows a recitation while it happens: cuts the microphone audio into short
+// stretches, has the server judge them, and plays the reciter on a mistake.
+
+const RATE = 16000;
+const TICK_MS = 100;
+const SILENCE_LEVEL = 0.01; // RMS below this counts as silent
+const MIN_VOICE_MS = 300; // less than this is a click or a breath
+const PAUSE_MS = 800; // silence that ends a stretch
+const INTERIM_SECONDS = 1.5; // how much new audio before an early check
+const MAX_SECONDS = 20; // cut a stretch here even without a pause
+const PREROLL_SECONDS = 0.5; // silence kept so the first sound is not clipped
+const MAX_CORRECTIONS = 3; // then let the child move past that word
+
+// Average down from the microphone's rate to 16 kHz.
+function resample(input, from) {
+  const ratio = from / RATE;
+  const out = new Float32Array(Math.floor(input.length / ratio));
+  for (let i = 0; i < out.length; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.max(start + 1, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    for (let j = start; j < end; j++) sum += input[j];
+    out[i] = sum / (end - start);
+  }
+  return out;
+}
+
+function toBase64(float32) {
+  const bytes = new Uint8Array(float32.buffer, float32.byteOffset, float32.byteLength);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+export async function startLive(opts) {
+  const { stream, verses, verseOfWord } = opts;
+  const total = verseOfWord.length;
+  const ctx = new AudioContext();
+  await ctx.audioWorklet.addModule('capture-worklet.js');
+  const node = new AudioWorkletNode(ctx, 'capture');
+  ctx.createMediaStreamSource(stream).connect(node);
+  await ctx.resume();
+
+  const player = new Audio();
+  const corrections = new Map(); // word index -> times corrected
+  const done = new Set(); // words already said correctly; never corrected again
+  let position = 0;
+  let chunks = [];
+  let length = 0; // samples (at the microphone's rate) in the current stretch
+  let voicedMs = 0;
+  let checkedLength = 0;
+  let lastVoice = Date.now();
+  let quietSince = Date.now();
+  let epoch = 0; // bumped to drop answers about audio from before a correction
+  let pending = 0;
+  let queue = Promise.resolve();
+  let playing = false;
+  let stopped = false;
+  let endPlayback = null;
+
+  const clear = () => {
+    chunks = [];
+    length = 0;
+    voicedMs = 0;
+    checkedLength = 0;
+  };
+
+  node.port.onmessage = ({ data }) => {
+    if (playing || stopped) return; // never listen to the reciter's own voice
+    chunks.push(data);
+    length += data.length;
+    const rms = Math.sqrt(data.reduce((sum, x) => sum + x * x, 0) / data.length);
+    if (rms > SILENCE_LEVEL) {
+      voicedMs += (data.length / ctx.sampleRate) * 1000;
+      lastVoice = quietSince = Date.now();
+    } else if (voicedMs === 0) {
+      while (chunks.length && length - chunks[0].length >= PREROLL_SECONDS * ctx.sampleRate) length -= chunks.shift().length;
+    }
+  };
+
+  const takeAudio = () => {
+    const joined = new Float32Array(length);
+    let at = 0;
+    for (const c of chunks) {
+      joined.set(c, at);
+      at += c.length;
+    }
+    return resample(joined, ctx.sampleRate);
+  };
+
+  const play = (verse) =>
+    new Promise((resolve) => {
+      const done = () => {
+        endPlayback = null;
+        player.onended = player.onerror = null;
+        resolve();
+      };
+      endPlayback = () => {
+        player.pause();
+        done();
+      };
+      player.onended = done;
+      const failed = () => {
+        opts.onError(new Error('could not play the verse audio (internet is needed)'));
+        setTimeout(done, 2500);
+      };
+      player.onerror = failed;
+      player.src = verse.audio;
+      player.play().catch(failed);
+    });
+
+  async function correct(mistake) {
+    epoch += 1;
+    playing = true;
+    clear();
+    const times = (corrections.get(mistake.index) ?? 0) + 1;
+    corrections.set(mistake.index, times);
+    const verseIndex = verseOfWord[mistake.index];
+    position = verseOfWord.indexOf(verseIndex); // repeat from the start of the verse
+    opts.onMistake(mistake);
+    if (stopped) return;
+    await play(verses[verseIndex]);
+    clear();
+    playing = false;
+    lastVoice = quietSince = Date.now();
+    if (!stopped) opts.onResume(verses[verseIndex].ayah);
+  }
+
+  function send(final) {
+    const pcm = takeAudio();
+    const sentEpoch = epoch;
+    if (final) clear();
+    else checkedLength = length;
+    pending += 1;
+    queue = queue.then(async () => {
+      try {
+        if (sentEpoch !== epoch) return;
+        const stuck = [...corrections].filter(([, n]) => n >= MAX_CORRECTIONS).map(([i]) => i);
+        const ignore = [...done, ...stuck];
+        const step = await opts.check({ pcm: toBase64(pcm), position, final, ignore });
+        if (sentEpoch !== epoch) return;
+        step.accepted.forEach((i) => done.add(i));
+        opts.onAccepted(step.accepted, step.unsure);
+        if (step.mistake) {
+          // Don't hold up the queue: Stop must be able to cut the audio short.
+          correct(step.mistake);
+        } else if (final) {
+          position = step.position;
+          if (position >= total) setTimeout(() => stop(), 0);
+        }
+      } catch (err) {
+        opts.onError(err);
+      } finally {
+        pending -= 1;
+      }
+    });
+  }
+
+  const timer = setInterval(() => {
+    if (playing) return;
+    const now = Date.now();
+    const seconds = length / ctx.sampleRate;
+    if (voicedMs >= MIN_VOICE_MS) {
+      if (now - lastVoice >= PAUSE_MS || seconds >= MAX_SECONDS) send(true);
+      else if (pending === 0 && (length - checkedLength) / ctx.sampleRate >= INTERIM_SECONDS) send(false);
+    } else if (voicedMs > 0 && now - lastVoice >= PAUSE_MS) {
+      clear(); // just a click
+    }
+    const hint = opts.hintSeconds();
+    if (hint && now - quietSince >= hint * 1000) {
+      quietSince = now;
+      opts.onQuiet();
+    }
+  }, TICK_MS);
+
+  async function stop() {
+    if (stopped) return;
+    opts.onStopping();
+    if (!playing && voicedMs >= MIN_VOICE_MS) send(true);
+    stopped = true;
+    clearInterval(timer);
+    stream.getTracks().forEach((t) => t.stop());
+    endPlayback?.();
+    await queue;
+    await ctx.close();
+    opts.onStopped();
+  }
+
+  return { stop };
+}

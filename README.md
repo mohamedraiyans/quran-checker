@@ -43,9 +43,10 @@ To stop the app, press `Ctrl+C` in the terminal.
    - Tick **Show the next verse after a pause** to reveal one more verse each time he goes quiet.
    - Set **Seconds of silence** (default 10). He can set 5, 20, or anything from 3 to 120.
    - Untick it to switch hints off. The app then only listens.
-5. Press **Listen**. The browser asks for microphone permission the first time. Allow it.
-6. Recite. Press **Stop** when finished.
-7. The result shows:
+5. **Correct me while I recite** (ticked by default): soon after a word is wrong or skipped, the app stops listening, plays that verse in the chosen reciter's voice, then waits for the child to repeat it. A near miss (one the app is not sure about) is only marked amber, unless the child swapped in another word from the passage. A word is corrected at most three times, then the child can move on. The first slip is still saved in the history. Untick it to be checked only after Stop.
+6. Press **Listen**. The browser asks for microphone permission the first time. Allow it.
+7. Recite. Press **Stop** when finished.
+8. The result shows:
    - **What the app heard**, and the **score** (correct words out of the total).
    - **Each word coloured:** green = correct, red = wrong (with what was heard), amber = check this, grey = not reached.
    - **Extra words** he said that are not in the verse.
@@ -81,6 +82,7 @@ Verse audio ◄── everyayah.com (reciter's MP3 for each verse)
 | `server/server.js` | Local web server and API (`/api/surahs`, `/api/reciters`, `/api/verses`, `/api/check`) |
 | `public/index.html`, `app.js`, `style.css` | The web page |
 | `public/fonts/` | Amiri Quran font (offline) |
+| `src/follow.js`, `public/live.js` | Live correction while reciting |
 | `src/asr.js` | Speech recognition and word judging |
 | `src/judge-policy.js` | Rule that marks accepted-but-different words as "check this" |
 | `src/quran.js`, `src/normalize.js` | Quran text, surahs, juz, navigation, Arabic normalization |
