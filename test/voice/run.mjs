@@ -34,6 +34,12 @@ const SCENARIOS = [
   { name: 'Al-Ikhlas 1, then 3', surah: 112, recite: [1, 3], answer: 2 },
   { name: 'An-Nas 1, 2, then 5', surah: 114, recite: [1, 2, 5], answer: 3 },
   { name: 'Al-Ikhlas 1, then quiet in a noisy room', surah: 112, recite: [1], answer: 2, noise: true },
+  { name: 'Any surah: An-Nas 5, 6 correct', surah: 114, recite: [5, 6], answer: null, any: true },
+  { name: 'Any surah: An-Nas 4, then 6', surah: 114, recite: [4, 6], answer: 5, any: true },
+  { name: 'Any surah: Ad-Duha 3, 4, then 6', surah: 93, recite: [3, 4, 6], answer: 5, any: true },
+  { name: 'Any surah: start at Al-Ikhlas 3, then quiet', surah: 112, recite: [3], answer: 4, any: true },
+  // "from" cuts off the start of the first verse: only "walam yulad" is said.
+  { name: 'Any surah: only "walam yulad", then quiet', surah: 112, recite: [3], from: 0.4, answer: 4, any: true },
 ];
 
 const id = (surah, ayah) => `${String(surah).padStart(3, '0')}${String(ayah).padStart(3, '0')}`;
@@ -57,10 +63,10 @@ async function recording(surah, ayah) {
 }
 
 // Join the verses into one WAV file. Returns when the last verse ends.
-async function makeMicrophone(page, { surah, recite, noise }, path) {
+async function makeMicrophone(page, { surah, recite, noise, from = 0 }, path) {
   const files = [];
   for (const ayah of recite) files.push(await recording(surah, ayah));
-  const { pcm, end } = await page.evaluate(async (files, rate, gap, noise) => {
+  const { pcm, end } = await page.evaluate(async (files, rate, gap, noise, from) => {
     const ctx = new OfflineAudioContext(1, 1, rate);
     const out = [];
     let n = 0;
@@ -68,9 +74,10 @@ async function makeMicrophone(page, { surah, recite, noise }, path) {
     const quiet = (s) => { for (let i = 0; i < s * rate; i++, n++) out.push(room()); };
     let end = 0;
     quiet(1.5);
-    for (const f of files) {
+    for (const [index, f] of files.entries()) {
       const bytes = Uint8Array.from(atob(f), (c) => c.charCodeAt(0));
-      for (const x of (await ctx.decodeAudioData(bytes.buffer)).getChannelData(0)) { out.push(x + room()); n++; }
+      const samples = (await ctx.decodeAudioData(bytes.buffer)).getChannelData(0);
+      for (const x of samples.subarray(index === 0 ? Math.floor(samples.length * from) : 0)) { out.push(x + room()); n++; }
       end = n / rate;
       quiet(gap);
     }
@@ -80,7 +87,7 @@ async function makeMicrophone(page, { surah, recite, noise }, path) {
     const b = new Uint8Array(pcm.buffer);
     for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
     return { pcm: btoa(bin), end };
-  }, files, RATE, GAP, Boolean(noise));
+  }, files, RATE, GAP, Boolean(noise), from);
 
   const data = Buffer.from(pcm, 'base64');
   const head = Buffer.alloc(44);
@@ -107,7 +114,7 @@ async function open(browser) {
   const page = await browser.newPage();
   await page.goto(SITE);
   await sleep(4000); // the in-browser version reloads itself once
-  await page.waitForFunction(() => document.querySelector('#verse span') && !document.getElementById('listen').disabled, { timeout: 600000, polling: 500 });
+  await page.waitForFunction(() => document.querySelector('#surah option') && !document.getElementById('listen').disabled, { timeout: 600000, polling: 500 });
   return page;
 }
 
@@ -121,7 +128,7 @@ async function run(scenario) {
   browser = await launch(['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${wav}%noloop`], join(cache, 'profile'));
   try {
     page = await open(browser);
-    await page.select('#surah', String(scenario.surah));
+    await page.select('#surah', String(scenario.any ? 0 : scenario.surah));
     await sleep(500);
     await page.evaluate(() => {
       window.played = [];
@@ -131,6 +138,14 @@ async function run(scenario) {
         return play.call(this);
       };
     });
+    // DEBUG=1 shows what the local server heard and decided.
+    if (process.env.DEBUG) {
+      page.on('response', async (r) => {
+        if (!/\/api\/(find|follow)/.test(r.url())) return;
+        const q = JSON.parse(r.request().postData());
+        console.log('     ', r.url().split('/').pop(), `final=${q.final} position=${q.position} anywhere=${q.anywhere}`, await r.text());
+      });
+    }
     await page.click('#listen');
     const clicked = await page.evaluate(() => performance.now());
     await page.waitForFunction(() => window.played.length > 0, { timeout: (end + 25) * 1000 }).catch(() => {});
@@ -140,7 +155,9 @@ async function run(scenario) {
     const got = first ? first.src.slice(-10, -4) : null;
     const want = scenario.answer ? id(scenario.surah, scenario.answer) : null;
     const delay = first ? ((first.at - clicked) / 1000 - end).toFixed(1) : null;
-    const pass = got === want && (!want || /Listen|repeat/.test(text));
+    // "Any surah" must also have found the right surah, not just stayed quiet.
+    const found = !scenario.any || (await page.$eval('#verse', (e) => e.textContent)).includes('﴿');
+    const pass = got === want && found && (!want || /Listen|repeat/.test(text));
     const verse = (x) => (x ? `verse ${Number(x.slice(3))}` : 'nothing');
     console.log(`${pass ? 'PASS' : 'FAIL'}  ${scenario.name}: played ${verse(got)} (expected ${verse(want)})${delay ? `, ${delay} s after the last verse ended` : ''}`);
     return pass;
@@ -160,10 +177,14 @@ if (!process.env.SITE) {
   });
 }
 let failed = 0;
+let total = 0;
 try {
-  for (const scenario of SCENARIOS) if (!(await run(scenario))) failed++;
+  const only = process.env.ONLY ? new RegExp(process.env.ONLY) : /./;
+  const chosen = SCENARIOS.filter((s) => only.test(s.name));
+  total = chosen.length;
+  for (const scenario of chosen) if (!(await run(scenario))) failed++;
 } finally {
   server?.kill();
 }
-console.log(`${SCENARIOS.length - failed} of ${SCENARIOS.length} voice tests passed`);
+console.log(`${total - failed} of ${total} voice tests passed`);
 process.exitCode = failed ? 1 : 0;

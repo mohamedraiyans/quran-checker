@@ -36,8 +36,12 @@ function toBase64(float32) {
 }
 
 export async function startLive(opts) {
-  const { stream, verses, verseOfWord } = opts;
-  const total = verseOfWord.length;
+  const { stream } = opts;
+  // Empty until the verse has been found, when no surah was chosen.
+  let { verses, verseOfWord } = opts;
+  let total = verseOfWord.length;
+  let anywhere = false; // true while the first word said is not yet known
+  let earlier = null; // audio from before a pause, while the verse is still unknown
   const ctx = new AudioContext();
   await ctx.audioWorklet.addModule('capture-worklet.js');
   const node = new AudioWorkletNode(ctx, 'capture');
@@ -61,6 +65,7 @@ export async function startLive(opts) {
   let lastCheckMs = 0;
   let queue = Promise.resolve();
   let playing = false;
+  let held = false; // true while the word box is open
   let stopped = false;
   let endPlayback = null;
 
@@ -73,7 +78,7 @@ export async function startLive(opts) {
   };
 
   node.port.onmessage = ({ data }) => {
-    if (playing || stopped) return; // never listen to the reciter's own voice
+    if (playing || held || stopped) return; // never listen to the reciter's own voice
     chunks.push(data);
     length += data.length;
     const rms = Math.sqrt(data.reduce((sum, x) => sum + x * x, 0) / data.length);
@@ -121,22 +126,23 @@ export async function startLive(opts) {
       player.play().catch(failed);
     });
 
-  async function correct(mistake) {
+  async function correct(mistake, pcm) {
     epoch += 1;
+    anywhere = false;
     playing = true;
     clear();
     const times = (corrections.get(mistake.index) ?? 0) + 1;
     corrections.set(mistake.index, times);
     const verseIndex = verseOfWord[mistake.index];
     position = verseOfWord.indexOf(verseIndex); // repeat from the start of the verse
-    opts.onMistake(mistake);
+    opts.onMistake(mistake, pcm);
     await reciteThenResume(verseIndex);
   }
 
   // The child has gone quiet: recite the verse they need next.
   async function prompt() {
     const next = done.size ? Math.max(...done) + 1 : 0;
-    if (next >= total) return;
+    if (!total || next >= total) return;
     const verseIndex = verseOfWord[next];
     const times = (prompts.get(verseIndex) ?? 0) + 1;
     if (times > MAX_PROMPTS) return;
@@ -159,7 +165,14 @@ export async function startLive(opts) {
   }
 
   function send(final) {
-    const pcm = takeAudio();
+    let pcm = takeAudio();
+    if (earlier) {
+      const joined = new Float32Array(earlier.length + pcm.length);
+      joined.set(earlier);
+      joined.set(pcm, earlier.length);
+      pcm = joined;
+      if (final && total) earlier = null;
+    }
     const sentEpoch = epoch;
     if (final) clear();
     else checkedLength = length;
@@ -167,17 +180,30 @@ export async function startLive(opts) {
     queue = queue.then(async () => {
       try {
         if (sentEpoch !== epoch) return;
+        if (!total) {
+          const asked = Date.now();
+          const found = await opts.find({ pcm: toBase64(pcm), final });
+          lastCheckMs = Date.now() - asked;
+          if (!found) {
+            // Keep the audio, so a longer stretch can be recognised.
+            if (final) earlier = pcm.slice(-MAX_SECONDS * RATE);
+            return;
+          }
+          ({ verses, verseOfWord } = found);
+          total = verseOfWord.length;
+          anywhere = true;
+        }
         const stuck = [...corrections].filter(([, n]) => n >= MAX_CORRECTIONS).map(([i]) => i);
         const ignore = [...done, ...stuck];
         const started = Date.now();
-        const step = await opts.check({ pcm: toBase64(pcm), position, final, ignore, quick: lastCheckMs >= SLOW_CHECK_MS });
+        const step = await opts.check({ pcm: toBase64(pcm), position, final, ignore, quick: lastCheckMs >= SLOW_CHECK_MS, anywhere: anywhere && done.size === 0 });
         lastCheckMs = Date.now() - started;
         if (sentEpoch !== epoch) return;
         step.accepted.forEach((i) => done.add(i));
-        opts.onAccepted(step.accepted, step.unsure);
+        opts.onAccepted(step.accepted, step.unsure, pcm);
         if (step.mistake) {
           // Don't hold up the queue: Stop must be able to cut the audio short.
-          correct(step.mistake);
+          correct(step.mistake, pcm);
         } else if (final) {
           position = step.position;
           if (position >= total) setTimeout(() => stop(), 0);
@@ -191,7 +217,7 @@ export async function startLive(opts) {
   }
 
   const timer = setInterval(() => {
-    if (playing) return;
+    if (playing || held) return;
     const now = Date.now();
     const seconds = length / ctx.sampleRate;
     if (voicedMs >= MIN_VOICE_MS) {
@@ -221,5 +247,12 @@ export async function startLive(opts) {
     opts.onStopped();
   }
 
-  return { stop };
+  // Stop taking in sound for a while; what is said meanwhile is ignored.
+  function hold(on) {
+    held = on;
+    if (!playing) clear();
+    lastVoice = quietSince = Date.now();
+  }
+
+  return { stop, hold };
 }

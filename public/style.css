@@ -240,3 +240,11 @@ button.ghost:hover { background: var(--gold-soft); }
 
 .credits { grid-column: 1 / -1; font-size: .75rem; color: var(--muted); text-align: center; }
 .credits a { color: inherit; }
+
+[data-tap] { cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.word-box { width: min(92vw, 26rem); border: 1px solid var(--muted); border-radius: 1rem; padding: 1.25rem; background: Canvas; color: CanvasText; text-align: center; }
+.word-box::backdrop { background: rgba(0, 0, 0, .55); }
+.word-box .word-big { font-family: "Amiri Quran", serif; font-size: 2.6rem; margin: 0; direction: rtl; line-height: 2; }
+.word-box .word-where, .word-box .word-heard { margin: .25rem 0; color: var(--muted); }
+.word-actions { display: grid; gap: .6rem; margin: 1rem 0; }
+.word-box button { min-height: 2.75rem; }

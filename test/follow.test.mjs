@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { followRecitation, secondOpinion } from '../src/follow.js';
+import { followRecitation, secondOpinion, findStart } from '../src/follow.js';
 import { loadQuranNode } from '../src/quran.js';
 
 const quran = await loadQuranNode();
@@ -90,4 +90,23 @@ test('a near miss on verse 1 does not hide that verse 2 was skipped', () => {
   const r = follow(0, 'قل هو الله واحد لم يلد ولم يولد');
   assert.equal(r.mistake.index, 4);
   assert.deepEqual(r.unsure, [{ index: 3, observed: 'واحد' }]);
+});
+
+test('finds where a child began when no verse was chosen', () => {
+  assert.equal(findStart(expected, verseStarts, 'قل هو الله احد'), 0);
+  assert.equal(findStart(expected, verseStarts, 'يلد ولم يولد'), 7);
+  // a wrong first word still counts as the start, so it can be corrected
+  assert.equal(findStart(expected, verseStarts, 'لن يلد ولم يولد'), 6);
+});
+
+test('a last word is not matched to a look-alike in the next verse', () => {
+  const words = [];
+  const starts = [];
+  for (const v of quran.range(114, 5, 114, 6)) {
+    starts.push(words.length);
+    for (const w of quran.matchWords(v)) words.push(w.text);
+  }
+  const r = followRecitation({ expected: words, verseStarts: starts, position: 0, heard: 'الذي يوسوس في صدور الناس', final: true });
+  assert.equal(r.mistake, null);
+  assert.equal(r.position, 5);
 });

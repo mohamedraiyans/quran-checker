@@ -25,13 +25,33 @@ function alignFromBestStart(expected, verseStarts, position, heard) {
   const candidates = [...new Set([position, ...earlier.reverse()])];
   let best = null;
   for (const start of candidates) {
-    const end = Math.min(expected.length, position + heard.length + LOOKAHEAD);
-    const boundaries = new Set(verseStarts.filter((s) => s >= start && s < end).map((s) => s - start));
-    const result = applyStrictSubstitutions(judgeAttempt(expected.slice(start, end), heard, { verseBoundaries: boundaries }));
-    const fit = result.correct - result.insertions - result.apparentErrors;
-    if (!best || fit > best.fit) best = { start, result, fit };
+    // Try shorter windows first: with words to spare, a last word can be matched
+    // to a look-alike further on (الناس to والناس), inventing a skipped word.
+    const longest = Math.min(expected.length, position + heard.length + LOOKAHEAD);
+    for (let end = Math.max(start + 1, Math.min(longest, position + heard.length - 1)); end <= longest; end++) {
+      const boundaries = new Set(verseStarts.filter((s) => s >= start && s < end).map((s) => s - start));
+      const result = applyStrictSubstitutions(judgeAttempt(expected.slice(start, end), heard, { verseBoundaries: boundaries }));
+      const fit = result.correct - result.insertions - result.apparentErrors;
+      // On a tie, prefer the reading that leaves fewer words unexplained.
+      if (!best || fit > best.fit || (fit === best.fit && result.insertions < best.result.insertions)) best = { start, result, fit };
+    }
   }
   return best;
+}
+
+/**
+ * For a child who started without choosing a verse, possibly in the middle of
+ * one: the word they began at. Found from the first two words in a row that
+ * match, counting back over anything heard before them.
+ */
+export function findStart(expected, verseStarts, heard) {
+  const words = heard.trim() ? heard.trim().split(/\s+/) : [];
+  const window = expected.slice(0, words.length + 80);
+  const boundaries = new Set(verseStarts.filter((s) => s < window.length));
+  const aligned = judgeAttempt(window, words, { verseBoundaries: boundaries }).words;
+  const matched = aligned.filter((w) => w.operation === 'match');
+  const first = matched.find((w, i) => matched[i + 1]?.expectedIndex === w.expectedIndex + 1) ?? matched[0];
+  return first ? Math.max(0, first.expectedIndex - first.recognizedIndex) : 0;
 }
 
 /**

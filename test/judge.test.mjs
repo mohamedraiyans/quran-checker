@@ -48,3 +48,13 @@ test('verses the child did not reach are not_reached, not mistakes', () => {
   assert.equal(r.correct, 4);
   assert.equal(Math.round(r.overallPercent), Math.round((100 * 4) / full.length));
 });
+
+test('the script spelling of a long a is not a mistake', () => {
+  for (const [surah, ayah, heard] of [
+    [67, 1, 'تبارك الذي بيده الملك وهو علي كل شيء قدير'],
+    [67, 2, 'الذي خلق الموت والحياه ليبلوكم ايكم احسن عملا وهو العزيز الغفور'],
+  ]) {
+    const r = judge(surah, ayah, heard);
+    assert.equal(r.correct, expected(surah, ayah).length, heard);
+  }
+});

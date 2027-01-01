@@ -36,7 +36,7 @@ To stop the app, press `Ctrl+C` in the terminal.
 
 ## 3. How to use the page
 
-1. **Choose the surah** (for example, 112 Al-Ikhlas).
+1. **Choose the surah** (for example, 112 Al-Ikhlas), or **Any surah: just start reciting**. With Any surah, start anywhere in the Quran: the app finds the verse from your first words, then follows and corrects you to the end of that surah. Very short openings, and verses that occur more than once, may need more words.
 2. **Set From ayah and To ayah.** Choosing a surah sets To to its last verse, so the whole surah is checked.
 3. **Choose the reciter** for the correct recitation (Sudais or Alafasy).
 4. **Hints (optional):**
@@ -69,6 +69,8 @@ npm run serve:site   # try it at http://localhost:3200
 The first visit downloads about 104 MB of model files from Hugging Face; the browser keeps them for later visits. It is slower than the local server: on a 2-core i3 laptop one check took about 3 seconds, against about 1 second, so corrections arrive later.
 
 ---
+
+**Hear any word:** tap or long-press a coloured word (while reciting, in the result, or in the mistake history) to hear that word, the whole verse from either reciter, and, until the page is closed, your own attempt. The single-word recordings come from audio.qurancdn.com; check their terms before publishing the app widely.
 
 ### Voice tests
 

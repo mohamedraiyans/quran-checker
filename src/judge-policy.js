@@ -1,10 +1,49 @@
-// Safety rule for memorization feedback.
+import { normalizeArabicForJudge } from '@tilawi/quran-asr';
+
+// Safety rules for memorization feedback.
 // The package's judge sometimes accepts a word as correct even when the
 // child said a different word (e.g. يلد for يولد). For a child's feedback a
 // wrong word must not pass as correct, so any accepted substitution is shown
 // as "uncertain" and the scores are recalculated.
 
-export function applyStrictSubstitutions(result) {
+// The Quran's script writes many long "a" sounds as a small mark (تَبَٰرَكَ,
+// ٱلۡحَيَوٰةَ) which the recognizer spells out (تبارك, الحياه). Both ways of
+// writing the word are the same word.
+const DAGGER = '\u0670';
+function spellings(word) {
+  return [word, word.replace(new RegExp(`\u0648${DAGGER}`, 'g'), '\u0627'), word.replace(new RegExp(DAGGER, 'g'), '\u0627')].map(
+    (w) => normalizeArabicForJudge(w.replace(/\u0627\u0627+/g, '\u0627')),
+  );
+}
+export const sameWord = (expected, observed) => spellings(expected).includes(normalizeArabicForJudge(observed));
+
+// A substitution that is only a difference of spelling counts as correct.
+function acceptSpellings(result) {
+  let fixed = 0;
+  let uncertain = 0;
+  const words = result.words.map((w) => {
+    if (w.operation !== 'substitution' || !sameWord(w.expected, w.observed)) return w;
+    if (w.judgment === 'uncertain') uncertain++;
+    if (w.judgment !== 'correct') fixed++;
+    return { ...w, operation: 'match', judgment: 'correct' };
+  });
+  if (!words.some((w, i) => w !== result.words[i])) return result;
+  const errors = result.apparentErrors - (fixed - uncertain);
+  const correct = result.correct + fixed;
+  const expectedCount = result.words.filter((w) => w.expectedIndex != null).length;
+  return {
+    ...result,
+    words,
+    correct,
+    apparentErrors: errors,
+    uncertain: result.uncertain - uncertain,
+    overallPercent: (100 * correct) / (expectedCount + result.insertions),
+    scorePercent: result.scorePercent == null ? null : (100 * correct) / (correct + errors + result.insertions),
+  };
+}
+
+export function applyStrictSubstitutions(input) {
+  const result = acceptSpellings(input);
   let demoted = 0;
   const words = result.words.map((w) => {
     if (w.operation === 'substitution' && w.judgment === 'correct') {
