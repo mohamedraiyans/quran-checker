@@ -70,6 +70,12 @@ The first visit downloads about 104 MB of model files from Hugging Face; the bro
 
 ---
 
+### Voice tests
+
+`npm run test:voice` plays recordings of a reciter into Chrome as a fake microphone and checks that the app answers with the right verse, and how fast. It needs Chrome, the downloaded model and internet. Add `SITE=<address>` to test an in-browser build instead.
+
+---
+
 ## 4. How it works
 
 ```

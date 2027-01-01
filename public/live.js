@@ -79,8 +79,10 @@ export async function startLive(opts) {
     const rms = Math.sqrt(data.reduce((sum, x) => sum + x * x, 0) / data.length);
     if (rms > SILENCE_LEVEL) {
       voicedMs += (data.length / ctx.sampleRate) * 1000;
-      lastVoice = quietSince = Date.now();
+      lastVoice = Date.now();
       voicedEnd = length;
+      // Only real speech restarts the silence count, not a knock or a click.
+      if (voicedMs >= MIN_VOICE_MS) quietSince = lastVoice;
     } else if (voicedMs === 0) {
       while (chunks.length && length - chunks[0].length >= PREROLL_SECONDS * ctx.sampleRate) length -= chunks.shift().length;
     }

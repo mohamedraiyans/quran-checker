@@ -10,6 +10,7 @@
     "start": "node server/server.js",
     "build:site": "node scripts/build-site.mjs",
     "serve:site": "node scripts/serve-site.mjs",
+    "test:voice": "node test/voice/run.mjs",
     "test": "node --test test/quran.test.mjs test/audio.test.mjs test/judge.test.mjs test/progress.test.mjs test/follow.test.mjs"
   },
   "dependencies": {
@@ -18,6 +19,7 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "onnxruntime-web": "^1.24.3"
+    "onnxruntime-web": "^1.24.3",
+    "puppeteer-core": "^26.3.0"
   }
 }
