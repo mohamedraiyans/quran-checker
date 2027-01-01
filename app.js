@@ -3,6 +3,7 @@
 import { computeSurahStatus, BANDS } from './progress.js';
 import { startLive } from './live.js';
 import { json, prepare } from './api.js';
+import { createWordBox } from './word.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -35,19 +36,57 @@ let recorder = null;
 let chunks = [];
 let session = null; // live-listening state while Listen is on
 
+const ANY = 0; // the surah choice that finds the verse by listening
+const anySurah = () => Number(els.surah.value) === ANY;
+
+// ---- Tap or long-press a word to hear it ----
+
+const clips = new Map(); // "surah:ayah:word" -> the attempt, kept for this visit only
+
+const openWordBox = createWordBox({
+  json,
+  onOpen: () => live?.hold(true),
+  onClose: () => live?.hold(false),
+});
+
+// Attributes that make a word open the box.
+function wordAttrs({ surah, ayah, word, expected, heard }) {
+  const data = { surah, ayah, word: word || '', expected, heard: heard || '' };
+  return 'tabindex="0" role="button" data-tap ' + Object.entries(data).map(([k, v]) => `data-${k}="${escapeHtml(String(v))}"`).join(' ');
+}
+
+// Verse and word number (from 1) of the i-th word of the loaded verses.
+function placeOfWord(i) {
+  let left = i;
+  for (const v of verses) {
+    if (left < v.words.length) return { surah: Number(els.surah.value), ayah: v.ayah, word: left + 1 };
+    left -= v.words.length;
+  }
+  return null;
+}
+
+function tapped(e) {
+  const el = e.target.closest('[data-tap]');
+  if (!el) return;
+  e.preventDefault(); // a long press must not open the browser's own menu
+  const { surah, ayah, word, expected, heard } = el.dataset;
+  openWordBox({ surah: Number(surah), ayah: Number(ayah), word: Number(word), expected, heard, clip: clips.get(`${surah}:${ayah}:${word}`) });
+}
+document.addEventListener('click', tapped);
+document.addEventListener('contextmenu', tapped);
+document.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && tapped(e));
+
 async function init() {
   surahs = await json('/api/surahs');
-  els.surah.innerHTML = surahs.map((s) => `<option value="${s.number}">${s.number}. ${s.transliteration}</option>`).join('');
+  els.surah.innerHTML = `<option value="${ANY}">Any surah: just start reciting</option>` + surahs.map((s) => `<option value="${s.number}">${s.number}. ${s.transliteration}</option>`).join('');
   const r = await json('/api/reciters');
   els.reciter.innerHTML = r.reciters.map((x) => `<option value="${x.id}">${x.name}</option>`).join('');
   els.reciter.value = r.default;
-  els.surah.value = 112;
-  els.from.value = 1;
-  els.to.value = 4;
+  els.surah.value = ANY;
   els.surah.addEventListener('change', () => {
     const info = surahs.find((s) => s.number === Number(els.surah.value));
     els.from.value = 1;
-    els.to.value = info.ayahCount;
+    els.to.value = info ? info.ayahCount : 1;
     loadVerses();
   });
   for (const el of [els.from, els.to, els.reciter]) el.addEventListener('change', loadVerses);
@@ -120,7 +159,21 @@ function clampRange() {
   els.to.value = to;
 }
 
+// "Any surah" has no range to show until something has been recited.
+function showAnySurah() {
+  verses = [];
+  els.from.disabled = els.to.disabled = true;
+  els.verse.innerHTML = '<p class="more">Start reciting from anywhere in the Quran. I will find the verse.</p>';
+}
+
 async function loadVerses() {
+  els.from.disabled = els.to.disabled = anySurah();
+  if (anySurah()) {
+    showAnySurah();
+    els.result.hidden = els.correction.hidden = els.liveWords.hidden = true;
+    els.status.textContent = '';
+    return;
+  }
   clampRange();
   const q = new URLSearchParams({ surah: els.surah.value, from: els.from.value, to: els.to.value, reciter: els.reciter.value });
   const data = await json(`/api/verses?${q}`);
@@ -138,9 +191,10 @@ let hideText = false;
 
 function renderVerses(count) {
   const shown = Math.min(count, MAX_SHOWN);
-  const more = verses.length - shown;
+  const more = verses.length - Math.min(count, verses.length);
+  const start = Math.max(0, Math.min(count, verses.length) - MAX_SHOWN); // keep the newest in view
   els.verse.innerHTML = verses
-    .slice(0, shown)
+    .slice(start, start + shown)
     .map((v) =>
       hideText
         ? `<span><span class="blank"></span><span class="end">﴿${v.ayah}﴾</span></span>`
@@ -191,7 +245,7 @@ async function toggleListen() {
     els.status.textContent = 'Microphone access was denied.';
     return;
   }
-  if (els.liveOn.checked) {
+  if (els.liveOn.checked || anySurah()) {
     await listenLive(stream);
     return;
   }
@@ -255,17 +309,31 @@ function stopListening() {
 // ---- Live correction: the reciter steps in as soon as a word is wrong ----
 
 async function listenLive(stream) {
-  const expectedWords = verses.flatMap((v) => v.words);
-  const range = { surah: Number(els.surah.value), from: Number(els.from.value), to: Number(els.to.value) };
-  const verseOfWord = verses.flatMap((v, i) => v.words.map(() => i));
+  const listening = anySurah();
+  if (listening) showAnySurah();
+  let expectedWords = [];
+  let range = null;
+  let verseOfWord = [];
+  // Set up following for the verses now loaded.
+  const follow = () => {
+    expectedWords = verses.flatMap((v) => v.words);
+    range = { surah: Number(els.surah.value), from: Number(els.from.value), to: Number(els.to.value) };
+    verseOfWord = verses.flatMap((v, i) => v.words.map(() => i));
+  };
+  if (!listening) follow();
+  const post = (path, body) => json(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const marks = new Map(); // word index -> first judgment of that word
+  const keepClip = (i, pcm) => {
+    const p = placeOfWord(i);
+    if (p && pcm) clips.set(`${p.surah}:${p.ayah}:${p.word}`, pcm);
+  };
   let shown = 1;
 
   const renderLiveWords = () => {
     els.liveWords.hidden = marks.size === 0;
     els.liveWords.innerHTML = [...marks.keys()]
       .sort((a, b) => a - b)
-      .map((i) => `<span class="${marks.get(i).judgment === 'correct' ? 'ok' : marks.get(i).judgment === 'uncertain' ? 'unsure' : 'bad'}">${expectedWords[i]}</span>`)
+      .map((i) => `<span class="${marks.get(i).judgment === 'correct' ? 'ok' : marks.get(i).judgment === 'uncertain' ? 'unsure' : 'bad'}" ${wordAttrs({ ...placeOfWord(i), expected: expectedWords[i], heard: marks.get(i).observed })}>${expectedWords[i]}</span>`)
       .join('');
   };
 
@@ -273,7 +341,12 @@ async function listenLive(stream) {
     const i = verseOfWord[mistake.index];
     const first = verseOfWord.indexOf(i);
     const verse = verses[i];
-    const words = verse.words.map((w, n) => (first + n === mistake.index ? `<mark>${w}</mark>` : w)).join(' ');
+    const words = verse.words
+      .map((w, n) => {
+        const attrs = wordAttrs({ ...placeOfWord(first + n), expected: w, heard: first + n === mistake.index ? mistake.observed : '' });
+        return first + n === mistake.index ? `<mark ${attrs}>${w}</mark>` : `<span ${attrs}>${w}</span>`;
+      })
+      .join(' ');
     const what = mistake.operation === 'omission' ? 'You skipped the marked word.' : `I heard “${escapeHtml(mistake.observed)}”.`;
     els.correction.innerHTML = `<p>${what} Listen to verse ${verse.ayah}:</p>${words} <span class="end">﴿${verse.ayah}﴾</span>`;
     els.correction.hidden = false;
@@ -295,21 +368,39 @@ async function listenLive(stream) {
     els.status.textContent = '';
     renderVerses(verses.length);
     if (marks.size === 0) {
-      els.status.textContent = 'I did not hear any of these verses.';
+      els.status.textContent = range ? 'I did not hear any of these verses.' : 'I could not tell which verse that was. Try reciting a few more words.';
+      if (listening) chooseAnyAgain();
       return;
     }
-    const data = { expectedWords, judgment: { words, correct, overallPercent: (100 * correct) / expectedWords.length } };
+    // A range found by listening was only recited as far as the last word heard.
+    if (listening) {
+      const last = Math.max(...marks.keys());
+      expectedWords = expectedWords.slice(0, last + 1);
+      verses = verses.slice(0, verseOfWord[last] + 1);
+      els.to.value = verses[verses.length - 1].ayah;
+      renderVerses(verses.length);
+    }
+    // Words before the place the child chose to start are not counted.
+    const counted = expectedWords.length - (listening ? Math.min(...marks.keys()) : 0);
+    const data = { expectedWords, judgment: { words, correct, counted, overallPercent: (100 * correct) / counted } };
     showResult(data);
     saveSession(data);
     renderHistory();
     renderSurahList();
+    if (listening) chooseAnyAgain();
+  };
+
+  // Back to "any surah" for the next time, keeping the result on screen.
+  const chooseAnyAgain = () => {
+    els.surah.value = ANY;
+    els.from.disabled = els.to.disabled = true;
   };
 
   setRecording(true);
   els.result.hidden = true;
   els.correction.hidden = true;
   els.liveWords.hidden = true;
-  renderVerses(1);
+  if (!listening) renderVerses(1);
   els.status.textContent = 'Listening... recite now.';
 
   try {
@@ -317,13 +408,27 @@ async function listenLive(stream) {
       stream,
       verses,
       verseOfWord,
-      check: (body) => json('/api/follow', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...range, ...body }),
-      }),
+      check: (body) => post('/api/follow', { ...range, ...body }),
+      find: async (body) => {
+        const found = await post('/api/find', body);
+        if (!found.surah) {
+          els.status.textContent = 'Keep reciting, I am finding the verse...';
+          return null;
+        }
+        els.surah.value = found.surah;
+        els.from.value = found.ayah;
+        els.to.value = found.ayahCount;
+        const q = new URLSearchParams({ surah: found.surah, from: found.ayah, to: found.ayahCount, reciter: els.reciter.value });
+        verses = (await json(`/api/verses?${q}`)).verses;
+        follow();
+        renderVerses(1);
+        els.status.textContent = `Found ${surahs.find((s) => s.number === found.surah).transliteration}, verse ${found.ayah}. Keep reciting.`;
+        return { verses, verseOfWord };
+      },
       hintSeconds: () => (els.hintOn.checked ? Math.max(3, Number(els.hint.value) || 5) : null),
-      onAccepted: (indices, unsure) => {
+      onAccepted: (indices, unsure, pcm) => {
+        // Keep the audio of each word, but not over the attempt that was wrong.
+        for (const i of indices) if (marks.get(i)?.judgment !== 'apparent-error') keepClip(i, pcm);
         for (const { index, observed } of unsure) {
           if (!marks.has(index)) marks.set(index, { operation: 'substitution', judgment: 'uncertain', observed });
         }
@@ -334,7 +439,8 @@ async function listenLive(stream) {
         }
         renderLiveWords();
       },
-      onMistake: (mistake) => {
+      onMistake: (mistake, pcm) => {
+        if (mistake.operation !== 'omission') keepClip(mistake.index, pcm);
         // The first slip is what gets saved, even if the repeat is correct.
         if (!marks.has(mistake.index) || marks.get(mistake.index).judgment === 'correct') {
           marks.set(mistake.index, { operation: mistake.operation, judgment: mistake.judgment, observed: mistake.observed });
@@ -409,7 +515,8 @@ async function checkRecording(blob) {
 // Turn one check's judgment into a list of mistakes with their verse numbers.
 function mistakesFrom(judgment, verses) {
   const ayahOfWord = [];
-  verses.forEach((v) => v.words.forEach(() => ayahOfWord.push(v.ayah)));
+  const numberInVerse = [];
+  verses.forEach((v) => v.words.forEach((_, n) => (ayahOfWord.push(v.ayah), numberInVerse.push(n + 1))));
   const out = [];
   let lastIndex = -1;
   for (const w of judgment.words) {
@@ -421,10 +528,11 @@ function mistakesFrom(judgment, verses) {
     }
     lastIndex = w.expectedIndex;
     const ayah = ayahOfWord[w.expectedIndex] ?? verses[0]?.ayah ?? 1;
+    const word = numberInVerse[w.expectedIndex];
     if (w.judgment === 'apparent-error') {
-      out.push({ ayah, kind: w.operation === 'omission' ? 'missed' : 'wrong', expected: w.expected || '', heard: w.observed || '' });
+      out.push({ ayah, word, kind: w.operation === 'omission' ? 'missed' : 'wrong', expected: w.expected || '', heard: w.observed || '' });
     } else if (w.judgment === 'uncertain') {
-      out.push({ ayah, kind: 'check', expected: w.expected || '', heard: w.observed || '' });
+      out.push({ ayah, word, kind: 'check', expected: w.expected || '', heard: w.observed || '' });
     }
   }
   return out;
@@ -473,7 +581,7 @@ function renderHistory() {
     .map(({ session, m }) => {
       const when = new Date(session.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
       const where = `${session.surah}:${m.ayah} ${session.surahName ? '· ' + session.surahName : ''}`;
-      const expected = m.expected ? `<span class="ok">${m.expected}</span>` : '';
+      const expected = m.expected ? `<span class="ok" ${wordAttrs({ surah: session.surah, ayah: m.ayah, word: m.word, expected: m.expected, heard: m.heard })}>${m.expected}</span>` : '';
       const heard = m.heard ? `<span class="bad">${m.heard}</span>` : '';
       const words = m.kind === 'missed' ? `${expected}<small>not said</small>` : m.kind === 'extra' ? `${heard}` : `${expected} → ${heard}`;
       return `<li>
@@ -514,13 +622,14 @@ function showResult({ heard, identified, expectedWords, judgment }) {
     .map((word, i) => {
       const w = byExpected.get(i);
       const shown = w && w.operation === 'substitution' && w.observed ? `${word} <small>(heard ${w.observed})</small>` : word;
-      return `<span class="${cls(w)}" title="${w ? w.operation : 'not reached'}">${shown}</span>`;
+      const attrs = wordAttrs({ ...placeOfWord(i), expected: word, heard: w && w.operation === 'substitution' ? w.observed : '' });
+      return `<span class="${cls(w)}" title="${w ? w.operation : 'not reached'}" ${attrs}>${shown}</span>`;
     })
     .join('');
 
   const pct = (x) => (x == null ? 'n/a' : `${Math.round(x)}%`);
   const id = identified ? ` Best match: ${identified.surah}:${identified.ayah}${identified.ayah_end ? '-' + identified.ayah_end : ''}.` : '';
-  els.score.textContent = `Correct ${judgment.correct} of ${expectedWords.length} words. Score ${pct(judgment.overallPercent)}.${id}`;
+  els.score.textContent = `Correct ${judgment.correct} of ${judgment.counted ?? expectedWords.length} words. Score ${pct(judgment.overallPercent)}.${id}`;
   els.extra.textContent = extras.length ? `Extra words said: ${extras.join(' ')}` : '';
 
   const mistakes = judgment.words.filter((w) => w.judgment === 'apparent-error' || w.judgment === 'uncertain');
