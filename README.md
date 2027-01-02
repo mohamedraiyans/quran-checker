@@ -38,7 +38,7 @@ To stop the app, press `Ctrl+C` in the terminal.
 
 1. **Choose the surah** (for example, 112 Al-Ikhlas), or **Any surah: just start reciting**. With Any surah, start anywhere in the Quran: the app finds the verse from your first words, then follows and corrects you to the end of that surah. Very short openings, and verses that occur more than once, may need more words.
 2. **Set From ayah and To ayah** (not needed with Any surah). Choosing a surah sets To to its last verse, so the whole surah is checked.
-3. **Choose the reciter** for the correct recitation (Mishary Alafasy, the default, or Sudais).
+3. **Choose the reciter** for the correct recitation (Mishary Alafasy, the default, or Sudais). Tick **Show English meaning** to see the meaning under each verse (off by default; needs the internet; hidden verses hide it too). It is the Rowwad Translation Center translation, shown unchanged, from [QuranEnc.com](https://quranenc.com).
 4. **Hints (optional):**
    - Tick **Say the next verse when I pause** so that, each time he goes quiet, the reciter says the next verse aloud and it appears (with **Correct me while I recite** off, it only appears). A verse is recited at most twice.
    - Set **Seconds of silence** (default 5). He can set 5, 20, or anything from 3 to 120.

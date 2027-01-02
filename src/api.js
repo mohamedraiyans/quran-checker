@@ -70,13 +70,14 @@ export function createApi({ quran, recognizer }) {
     };
     let step = await read(pcm);
     // The model can misread a correct word, so ask it again with the clip
-    // shifted by some silence before the reciter is allowed to interrupt.
+    // shifted by a little silence before the reciter is allowed to interrupt.
+    // Only a little: after more silence it reads far worse (see live.js).
     // On a slow device (quick) that second reading is left out for skipped
     // words, which are rarely a misreading, so the reciter starts sooner.
     if (step.mistake && !(body.quick === true && step.mistake.operation === 'omission')) {
-      const padded = new Float32Array(pcm.length + 16000);
-      padded.set(pcm, 8000);
-      step = secondOpinion(step, await read(padded, 0.5));
+      const padded = new Float32Array(pcm.length + 3200);
+      padded.set(pcm, 1600);
+      step = secondOpinion(step, await read(padded, 0.1));
     }
     return ok(step);
   }
@@ -115,6 +116,9 @@ export function createApi({ quran, recognizer }) {
     const none = { surah: 0, ayah: 0, heard: '' };
     if (!recognizer.hasSpeech(pcm)) return ok(none);
     let { surah, ayah, transcript = '' } = await recognizer.transcribe(pcm);
+    // While the child is still speaking, a few words can point anywhere
+    // ("الذي ي" to 2:275), so wait for more of them.
+    if (!final && transcript.trim().split(/\s+/).length < 4) return ok({ ...none, heard: transcript });
     // Only at a pause, when no word is half said.
     const only = !surah && final ? onlyVerseWith(transcript) : null;
     if (only) ({ s: surah, a: ayah } = only);

@@ -108,6 +108,15 @@ button.ghost[aria-pressed="true"] { background: var(--brand-soft); border-color:
 .verse-panel > span { display: inline-block; }
 .verse-panel .end { color: var(--gold); font-size: .75em; }
 .verse-panel .more { width: 100%; margin: 8px 0 0; direction: ltr; font-family: system-ui, sans-serif; font-size: 1rem; line-height: 1.6; color: var(--muted); }
+.with-meaning { width: 100%; margin-bottom: 10px; }
+/* With meanings a long range scrolls, so the Listen button stays near. */
+.verse-panel:has(.meaning) { max-height: 55vh; overflow: auto; align-content: flex-start; }
+.meaning { font-family: system-ui, sans-serif; font-size: 1rem; line-height: 1.5; color: var(--muted); }
+.meaning p { margin: 0; }
+.meaning details { font-size: .82rem; }
+.meaning summary { cursor: pointer; }
+.meaning details p { white-space: pre-line; }
+.meaning-credit { margin: 8px 0 0; text-align: center; color: var(--muted); font-size: .8rem; }
 .blank { display: inline-block; min-width: 90px; border-bottom: 2px dotted var(--muted); margin: 0 6px; vertical-align: middle; }
 
 .listen-row { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 22px; }

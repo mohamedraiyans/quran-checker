@@ -9,7 +9,9 @@ const PAUSE_MS = 600; // silence that ends a stretch
 const INTERIM_SECONDS = 1.5; // how much new audio before an early check
 const MAX_SECONDS = 20; // cut a stretch here even without a pause
 const TAIL_SECONDS = 0.25; // silence kept after the last sound
-const PREROLL_SECONDS = 0.5; // silence kept so the first sound is not clipped
+// Silence kept so the first sound is not clipped. Keep it short: the model
+// reads a verse with half a second of silence before it far worse.
+const PREROLL_SECONDS = 0.1;
 const SLOW_CHECK_MS = 2500; // slower than this, check only at pauses
 const MAX_CORRECTIONS = 3;
 const MAX_PROMPTS = 2; // times a verse is recited to a silent child // then let the child move past that word

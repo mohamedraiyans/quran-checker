@@ -140,6 +140,7 @@ async function run(scenario) {
     });
     // DEBUG=1 shows what the local server heard and decided.
     if (process.env.DEBUG) {
+      page.on('console', (m) => m.text().startsWith('DBG') && console.log(m.text()));
       page.on('response', async (r) => {
         if (!/\/api\/(find|follow)/.test(r.url())) return;
         const q = JSON.parse(r.request().postData());
