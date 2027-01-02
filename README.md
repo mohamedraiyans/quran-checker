@@ -36,7 +36,7 @@ To stop the app, press `Ctrl+C` in the terminal.
 
 ## 3. How to use the page
 
-1. **Choose the surah** (for example, 112 Al-Ikhlas), or **Any surah: just start reciting**. With Any surah, start anywhere in the Quran: the app finds the verse from your first words, then follows and corrects you to the end of that surah. Very short openings, and verses that occur more than once, may need more words.
+1. **Choose the surah** (for example, 112 Al-Ikhlas), or **Any surah: just start reciting**. With Any surah, start anywhere in the Quran: the app listens until your words fit only one place, then follows and corrects you to the end of that surah. It does not correct before that. Openings found in many places (such as إن الذين) need more words, sometimes a whole verse or two.
 2. **Set From ayah and To ayah** (not needed with Any surah). Choosing a surah sets To to its last verse, so the whole surah is checked.
 3. **Choose the reciter** for the correct recitation (Mishary Alafasy, the default, or Sudais). Tick **Show English meaning** to see the meaning under each verse (off by default; needs the internet; hidden verses hide it too). It is the Rowwad Translation Center translation, shown unchanged, from [QuranEnc.com](https://quranenc.com).
 4. **Hints (optional):**
@@ -108,6 +108,7 @@ Verse audio ◄── everyayah.com (reciter's MP3 for each verse)
 | `public/index.html`, `app.js`, `style.css` | The web page |
 | `public/fonts/` | Amiri Quran font (offline) |
 | `src/follow.js`, `public/live.js` | Live correction while reciting |
+| `src/locate.js` | With "Any surah", finds the one place in the Quran that fits the words heard |
 | `src/asr.js` | Speech recognition and word judging |
 | `src/judge-policy.js` | Rule that marks accepted-but-different words as "check this" |
 | `src/quran.js`, `src/normalize.js` | Quran text, surahs, juz, navigation, Arabic normalization |

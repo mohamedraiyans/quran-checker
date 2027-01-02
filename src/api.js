@@ -3,6 +3,7 @@
 
 import { normalizeArabicForJudge } from '@tilawi/quran-asr';
 import { RECITERS, DEFAULT_RECITER, verseAudioUrl } from './audio.js';
+import { buildIndex, locate } from './locate.js';
 import { completeToFullRange } from './judge-policy.js';
 import { followRecitation, secondOpinion, findStart } from './follow.js';
 
@@ -100,31 +101,23 @@ export function createApi({ quran, recognizer }) {
     return ok({ surah: v.s, ayah: v.a, word: at + 1, count: words.length });
   }
 
-  // The recognizer will not guess from two or three words. They are enough
-  // when exactly one verse of the Quran has that run of words.
-  function onlyVerseWith(transcript) {
-    const words = normalizeArabicForJudge(transcript).split(' ').filter(Boolean);
-    if (words.length < 2 || words.join('').length < 6) return null;
-    const phrase = ` ${words.join(' ')} `;
-    const hits = [];
-    for (let i = 0; i < lines().length && hits.length < 2; i++) if (lines()[i].includes(phrase)) hits.push(quran.verses[i]);
-    return hits.length === 1 ? hits[0] : null;
-  }
 
-  // Which verse of the whole Quran is being recited? surah is 0 when unsure.
+  // Which verse of the whole Quran is being recited? surah is 0 until the words
+  // heard fit only one place.
+  let wordIndex = null;
+  const indexed = () => (wordIndex ??= buildIndex(quran));
+
   async function find(pcm, final) {
     const none = { surah: 0, ayah: 0, heard: '' };
     if (!recognizer.hasSpeech(pcm)) return ok(none);
-    let { surah, ayah, transcript = '' } = await recognizer.transcribe(pcm);
-    // While the child is still speaking, a few words can point anywhere
-    // ("الذي ي" to 2:275), so wait for more of them.
-    if (!final && transcript.trim().split(/\s+/).length < 4) return ok({ ...none, heard: transcript });
-    // Only at a pause, when no word is half said.
-    const only = !surah && final ? onlyVerseWith(transcript) : null;
-    if (only) ({ s: surah, a: ayah } = only);
-    // The bismillah alone opens nearly every surah, so keep listening.
-    if (!surah || (surah === 1 && ayah === 1 && transcript.trim().split(/\s+/).length <= 4)) return ok({ ...none, heard: transcript });
-    return ok({ surah, ayah, ayahCount: quran.surahs.find((s) => s.number === surah).ayahCount });
+    const { surah, ayah, transcript = '' } = await recognizer.transcribe(pcm);
+    const { verse, unsure } = locate(indexed(), transcript, final);
+    let at = verse && { surah: verse.s, ayah: verse.a };
+    // A longer stretch the text search cannot place was misread in places, so
+    // take the recognizer's own guess.
+    if (!at && unsure && surah && transcript.trim().split(/\s+/).length >= 6) at = { surah, ayah };
+    if (!at) return ok({ ...none, heard: transcript });
+    return ok({ ...at, ayahCount: quran.surahs.find((s) => s.number === at.surah).ayahCount });
   }
 
   // One check of a whole recording, after Stop.
@@ -157,6 +150,9 @@ export function createApi({ quran, recognizer }) {
   }
 
   return {
+    // Build the search index ahead of the first recitation.
+    warm: indexed,
+
     async get(path, params) {
       if (path === '/api/surahs') return ok(quran.surahs);
       if (path === '/api/reciters') {

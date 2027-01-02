@@ -74,6 +74,7 @@ function load() {
       quran: parse(files.quran),
     });
     api = createApi({ quran: await data, recognizer });
+    api.warm();
   })().catch((err) => {
     loading = null;
     throw err;

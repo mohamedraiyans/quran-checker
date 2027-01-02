@@ -10,13 +10,13 @@ import { normalizeArabicForJudge } from '@tilawi/quran-asr';
 // ٱلۡحَيَوٰةَ) which the recognizer spells out (تبارك, الحياه). Both ways of
 // writing the word are the same word.
 const DAGGER = '\u0670';
-function spellings(word) {
+export function spellings(word) {
   return [word, word.replace(new RegExp(`\u0648${DAGGER}`, 'g'), '\u0627'), word.replace(new RegExp(DAGGER, 'g'), '\u0627')].map(
     (w) => plain(w.replace(/\u0627\u0627+/g, '\u0627')),
   );
 }
 // The script writes a long hamza as two letters (ءَامَنُوا) where the recognizer writes one.
-const plain = (word) => normalizeArabicForJudge(word).replace(/\u0621\u0627/g, '\u0627');
+export const plain = (word) => normalizeArabicForJudge(word).replace(/\u0621\u0627/g, '\u0627');
 export const sameWord = (expected, observed) => spellings(expected).includes(plain(observed));
 
 // A substitution that is only a difference of spelling counts as correct.

@@ -11,7 +11,7 @@
     "build:site": "node scripts/build-site.mjs",
     "serve:site": "node scripts/serve-site.mjs",
     "test:voice": "node test/voice/run.mjs",
-    "test": "node --test test/quran.test.mjs test/audio.test.mjs test/judge.test.mjs test/progress.test.mjs test/follow.test.mjs"
+    "test": "node --test test/quran.test.mjs test/audio.test.mjs test/judge.test.mjs test/progress.test.mjs test/follow.test.mjs test/locate.test.mjs"
   },
   "dependencies": {
     "@tilawi/quran-asr": "^0.1.0",

@@ -38,6 +38,8 @@ const SCENARIOS = [
   { name: 'Any surah: An-Nas 4, then 6', surah: 114, recite: [4, 6], answer: 5, any: true },
   { name: 'Any surah: Ad-Duha 3, 4, then 6', surah: 93, recite: [3, 4, 6], answer: 5, any: true },
   { name: 'Any surah: start at Al-Ikhlas 3, then quiet', surah: 112, recite: [3], answer: 4, any: true },
+  // "ان الذين امنوا" opens dozens of verses: the surah must still be the right one.
+  { name: 'Any surah: "innal-ladhina", Al-Bayyinah 7, 8', surah: 98, recite: [7, 8], answer: null, any: true },
   // "from" cuts off the start of the first verse: only "walam yulad" is said.
   { name: 'Any surah: only "walam yulad", then quiet', surah: 112, recite: [3], from: 0.4, answer: 4, any: true },
 ];
@@ -132,6 +134,8 @@ async function run(scenario) {
     await sleep(500);
     await page.evaluate(() => {
       window.played = [];
+      // The surah box goes back to "Any" when a surah is finished, so note the choice.
+      setInterval(() => (window.chosen = Number(document.getElementById('surah').value) || window.chosen), 200);
       const play = HTMLMediaElement.prototype.play;
       HTMLMediaElement.prototype.play = function () {
         window.played.push({ src: this.src, at: performance.now(), text: document.getElementById('status').textContent });
@@ -157,7 +161,7 @@ async function run(scenario) {
     const want = scenario.answer ? id(scenario.surah, scenario.answer) : null;
     const delay = first ? ((first.at - clicked) / 1000 - end).toFixed(1) : null;
     // "Any surah" must also have found the right surah, not just stayed quiet.
-    const found = !scenario.any || (await page.$eval('#verse', (e) => e.textContent)).includes('﴿');
+    const found = !scenario.any || ((await page.$eval('#verse', (e) => e.textContent)).includes('﴿') && (await page.evaluate(() => window.chosen)) === scenario.surah);
     const voice = !first || first.src.includes('/Alafasy_'); // the default reciter
     const pass = got === want && voice && found && (!want || /Listen|repeat/.test(text));
     const verse = (x) => (x ? `verse ${Number(x.slice(3))}` : 'nothing');
