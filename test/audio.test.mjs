@@ -5,7 +5,7 @@ import { RECITERS, DEFAULT_RECITER, verseAudioUrl } from '../src/audio.js';
 test('reciters are configured', () => {
   assert.ok(RECITERS.sudais);
   assert.ok(RECITERS.alafasy);
-  assert.ok(RECITERS[DEFAULT_RECITER]);
+  assert.equal(DEFAULT_RECITER, 'alafasy');
 });
 
 test('verse URLs use the 3-digit surah+ayah file name', () => {

@@ -38,7 +38,7 @@ To stop the app, press `Ctrl+C` in the terminal.
 
 1. **Choose the surah** (for example, 112 Al-Ikhlas), or **Any surah: just start reciting**. With Any surah, start anywhere in the Quran: the app finds the verse from your first words, then follows and corrects you to the end of that surah. Very short openings, and verses that occur more than once, may need more words.
 2. **Set From ayah and To ayah** (not needed with Any surah). Choosing a surah sets To to its last verse, so the whole surah is checked.
-3. **Choose the reciter** for the correct recitation (Sudais or Alafasy).
+3. **Choose the reciter** for the correct recitation (Mishary Alafasy, the default, or Sudais).
 4. **Hints (optional):**
    - Tick **Say the next verse when I pause** so that, each time he goes quiet, the reciter says the next verse aloud and it appears (with **Correct me while I recite** off, it only appears). A verse is recited at most twice.
    - Set **Seconds of silence** (default 5). He can set 5, 20, or anything from 3 to 120.
@@ -135,7 +135,7 @@ Work through these in order. Note anything that does not match.
 4. **The *يلد / يولد* case:** surah 112, verses 3–4. Say *لم يلد ولم يلد* instead of *ولم يولد*. Expect the last word amber or red, not green.
 5. **Silence help:** tick it, set 5 seconds. Recite verse 1, then stay silent. After about 5 seconds the reciter should say verse 2. Then repeat it.
 6. **Help off:** untick the box. Stay silent. Nothing should happen.
-7. **Other reciter:** switch to Alafasy, press Stop after a recitation, and check that the correct verse plays in his voice.
+7. **Other reciter:** switch to Sudais, press Stop after a recitation, and check that the correct verse plays in his voice.
 8. **Your son's recitation:** the same checks, with him reciting. Note which words come out amber or red when he was actually correct. That tells us how well the app works for children, which is the important number.
 
 Please send back what happened for each step, including any surprises. For example, "step 4 showed green" or "step 8: correct words marked amber."

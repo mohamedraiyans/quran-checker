@@ -18,7 +18,7 @@ export const RECITERS = {
   },
 };
 
-export const DEFAULT_RECITER = 'sudais';
+export const DEFAULT_RECITER = 'alafasy';
 
 export function verseAudioUrl(reciterId, surah, ayah) {
   const reciter = RECITERS[reciterId];

@@ -157,7 +157,8 @@ async function run(scenario) {
     const delay = first ? ((first.at - clicked) / 1000 - end).toFixed(1) : null;
     // "Any surah" must also have found the right surah, not just stayed quiet.
     const found = !scenario.any || (await page.$eval('#verse', (e) => e.textContent)).includes('﴿');
-    const pass = got === want && found && (!want || /Listen|repeat/.test(text));
+    const voice = !first || first.src.includes('/Alafasy_'); // the default reciter
+    const pass = got === want && voice && found && (!want || /Listen|repeat/.test(text));
     const verse = (x) => (x ? `verse ${Number(x.slice(3))}` : 'nothing');
     console.log(`${pass ? 'PASS' : 'FAIL'}  ${scenario.name}: played ${verse(got)} (expected ${verse(want)})${delay ? `, ${delay} s after the last verse ended` : ''}`);
     return pass;
