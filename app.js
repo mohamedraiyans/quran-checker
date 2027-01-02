@@ -1,10 +1,11 @@
 // Recording, silence hints, sending audio to the local server, and showing results.
 
-import { computeSurahStatus, BANDS } from './progress.js';
+import { computeSurahStatus } from './progress.js';
 import { startLive } from './live.js';
 import { json, prepare } from './api.js';
 import { createWordBox } from './word.js';
 import { loadMeaning, meaningOf, meaningCredit } from './meaning.js';
+import { LANGUAGES, t, language, locale, applyLanguage } from './i18n.js';
 import { cutWord, saveClip, loadClip, deleteClip, clearClips } from './clips.js';
 
 const $ = (id) => document.getElementById(id);
@@ -14,18 +15,16 @@ const els = {
   result: $('result'), heard: $('heard'), score: $('score'),
   words: $('words'), extra: $('extra'), corrections: $('corrections'),
   historyList: $('history-list'), historyFilter: $('history-filter'), clearHistory: $('clear-history'),
+  language: $('language'), meaningLanguage: $('meaningLanguage'), meaningLanguageRow: $('meaning-language-row'),
   liveOn: $('liveOn'), meaningOn: $('meaningOn'), meaningCredit: $('meaning-credit'), correction: $('correction'), liveWords: $('live-words'),
 };
 
 const HISTORY_KEY = 'quranChecker.sessions.v1';
+const THEME_KEY = 'quranChecker.theme'; // also read by index.html
 const MEANING_KEY = 'quranChecker.meaning';
+const MEANING_LANGUAGE_KEY = 'quranChecker.meaningLanguage';
 
-const STATUS_LABEL = {
-  learned: 'Learned',
-  needs_revision: 'Needs revision',
-  not_memorized: 'Not memorized',
-};
-const BAND_LABEL = Object.fromEntries(BANDS.map((b) => [b.id, b.label]));
+const STATUS_KEY = { learned: 'learned', needs_revision: 'needsRevision', not_memorized: 'notMemorized' };
 let surahFilter = 'all';
 let surahSearch = '';
 const MAX_SESSIONS = 200;
@@ -83,17 +82,32 @@ document.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ')
 
 async function init() {
   surahs = await json('/api/surahs');
-  els.surah.innerHTML = `<option value="${ANY}">Any surah: just start reciting</option>` + surahs.map((s) => `<option value="${s.number}">${s.number}. ${s.transliteration}</option>`).join('');
+  listSurahs();
+  renderHistory();
   const r = await json('/api/reciters');
   els.reciter.innerHTML = r.reciters.map((x) => `<option value="${x.id}">${x.name}</option>`).join('');
+  nameReciters();
   els.reciter.value = r.default;
   els.surah.value = ANY;
   els.meaningOn.checked = localStorage.getItem(MEANING_KEY) === '1'; // off unless ticked before
-  els.meaningOn.addEventListener('change', () => {
-    localStorage.setItem(MEANING_KEY, els.meaningOn.checked ? '1' : '0');
+  els.meaningLanguage.value = localStorage.getItem(MEANING_LANGUAGE_KEY) || language();
+  els.meaningLanguageRow.hidden = !els.meaningOn.checked;
+  const meaningChanged = () => {
+    els.meaningLanguageRow.hidden = !els.meaningOn.checked;
     if (verses.length) renderVerses(shownCount);
     else els.meaningCredit.hidden = true;
+  };
+  els.meaningOn.addEventListener('change', () => {
+    localStorage.setItem(MEANING_KEY, els.meaningOn.checked ? '1' : '0');
+    // Until the child picks one, the meaning follows the app's language.
+    if (!localStorage.getItem(MEANING_LANGUAGE_KEY)) els.meaningLanguage.value = language();
+    meaningChanged();
   });
+  els.meaningLanguage.addEventListener('change', () => {
+    localStorage.setItem(MEANING_LANGUAGE_KEY, els.meaningLanguage.value);
+    meaningChanged();
+  });
+  els.language.addEventListener('change', changeLanguage);
   els.surah.addEventListener('change', () => {
     const info = surahs.find((s) => s.number === Number(els.surah.value));
     els.from.value = 1;
@@ -106,9 +120,43 @@ async function init() {
 
   // The in-browser version downloads the speech model before it can listen.
   els.listen.disabled = true;
-  await prepare((message) => (els.status.textContent = message));
+  await prepare(({ key, ...values }) => (els.status.textContent = t(key, values)));
   els.listen.disabled = false;
   els.status.textContent = '';
+}
+
+// ---- Language ----
+
+// Surah names are in Latin letters for English, otherwise as in the Quran.
+const surahName = (s) => (language() === 'en' ? s.transliteration : s.name);
+
+function listSurahs() {
+  const chosen = els.surah.value;
+  els.surah.innerHTML =
+    `<option value="${ANY}">${t('anySurah')}</option>` + surahs.map((s) => `<option value="${s.number}">${s.number}. ${surahName(s)}</option>`).join('');
+  if (chosen) els.surah.value = chosen;
+}
+
+function nameReciters() {
+  for (const option of els.reciter.options) option.textContent = t(`reciter.${option.value}`);
+}
+
+let lastResult = null;
+
+// Put everything on screen into the language just chosen.
+function changeLanguage() {
+  applyLanguage(els.language.value);
+  if (!localStorage.getItem(MEANING_LANGUAGE_KEY)) els.meaningLanguage.value = language();
+  document.getElementById('toggle-hide').textContent = t(hideText ? 'showText' : 'hideText');
+  els.status.textContent = '';
+  els.correction.hidden = true;
+  listSurahs();
+  nameReciters();
+  if (verses.length) renderVerses(shownCount);
+  else if (anySurah()) showAnySurah();
+  if (lastResult && !els.result.hidden) showResult(lastResult);
+  renderHistory();
+  renderSurahList();
 }
 
 // ---- Surah list with status ----
@@ -118,8 +166,7 @@ function renderSurahList() {
   const rows = computeSurahStatus(loadSessions(), surahs);
   const counts = { learned: 0, needs_revision: 0, not_memorized: 0 };
   rows.forEach((r) => counts[r.status]++);
-  document.getElementById('surah-summary').textContent =
-    `${counts.learned} learned · ${counts.needs_revision} need revision · ${counts.not_memorized} not memorized`;
+  document.getElementById('surah-summary').textContent = t('summary', { learned: counts.learned, revision: counts.needs_revision, none: counts.not_memorized });
 
   const q = surahSearch.trim().toLowerCase();
   const shown = rows.filter((r) => {
@@ -131,20 +178,20 @@ function renderSurahList() {
   const selected = Number(els.surah.value);
   const list = document.getElementById('surah-rows');
   if (shown.length === 0) {
-    list.innerHTML = '<li class="surah-empty">No surahs match.</li>';
+    list.innerHTML = `<li class="surah-empty">${t('noSurahs')}</li>`;
     return;
   }
   list.innerHTML = shown
     .map((r) => {
       const dot = r.status === 'learned' ? `d-${r.band}` : `d-${r.status}`;
-      const statusText = r.status === 'learned' ? `Learned · ${BAND_LABEL[r.band]}` : STATUS_LABEL[r.status];
-      const last = r.lastAt ? `last ${new Date(r.lastAt).toLocaleDateString()} · ${r.lastScore == null ? '' : Math.round(r.lastScore) + '%'}` : 'not checked yet';
+      const statusText = r.status === 'learned' ? `${t('learned')} · ${t(`band.${r.band}`)}` : t(STATUS_KEY[r.status]);
+      const last = r.lastAt ? `${t('lastChecked', { date: new Date(r.lastAt).toLocaleDateString(locale()) })} · ${r.lastScore == null ? '' : Math.round(r.lastScore) + '%'}` : t('notChecked');
       return `<li><button type="button" class="surah-row${r.number === selected ? ' selected' : ''}" data-surah="${r.number}">
         <span class="num">${r.number}</span>
         <span>
-          <span class="title">${escapeHtml(r.name)}</span>
-          <span class="arabic"> ${escapeHtml(r.arabicName)}</span>
-          <span class="meta" style="display:block">${r.ayahCount} verses · ${last}</span>
+          <span class="title">${escapeHtml(language() === 'en' ? r.name : r.arabicName)}</span>
+          <span class="arabic"> ${language() === 'en' ? escapeHtml(r.arabicName) : ''}</span>
+          <span class="meta" style="display:block">${t('verseCount', { n: r.ayahCount })} · ${last}</span>
         </span>
         <span class="status"><span class="d ${dot}" aria-hidden="true"></span>${statusText}</span>
       </button></li>`;
@@ -175,7 +222,7 @@ function showAnySurah() {
   verses = [];
   els.meaningCredit.hidden = true;
   els.from.disabled = els.to.disabled = true;
-  els.verse.innerHTML = '<p class="more">Start reciting from anywhere in the Quran. I will find the verse.</p>';
+  els.verse.innerHTML = `<p class="more">${t('anyPrompt')}</p>`;
 }
 
 async function loadVerses() {
@@ -197,7 +244,7 @@ async function loadVerses() {
   els.status.textContent = '';
 }
 
-// Show verses 1..count of the loaded range (the rest stay hidden until revealed).
+// Show the loaded range, or only up to verse `count` while it is being recited.
 const MAX_SHOWN = 10;
 let hideText = false;
 
@@ -205,16 +252,16 @@ let shownCount = 0;
 
 // The meaning under one verse. Their text is shown unchanged, footnotes included.
 function meaningHtml({ translation, footnotes }) {
-  const notes = footnotes ? `<details><summary>Notes</summary><p>${escapeHtml(footnotes)}</p></details>` : '';
-  return `<div class="meaning" dir="ltr" lang="en"><p>${escapeHtml(translation)}</p>${notes}</div>`;
+  const notes = footnotes ? `<details><summary>${t('notes')}</summary><p>${escapeHtml(footnotes)}</p></details>` : '';
+  return `<div class="meaning" dir="ltr" lang="${els.meaningLanguage.value}"><p>${escapeHtml(translation)}</p>${notes}</div>`;
 }
 
 // Fetch the meanings, then draw the verses again with them.
-function fetchMeaning(surah) {
-  els.meaningCredit.textContent = 'Loading the English meaning...';
-  loadMeaning(surah).then(
+function fetchMeaning(surah, lang) {
+  els.meaningCredit.textContent = t('meaningLoading');
+  loadMeaning(lang, surah).then(
     () => verses.length && Number(els.surah.value) === surah && renderVerses(shownCount),
-    () => (els.meaningCredit.textContent = 'Could not load the English meaning. Check the internet, then tick it again.'),
+    () => (els.meaningCredit.textContent = t('meaningFailed')),
   );
 }
 
@@ -222,31 +269,31 @@ function renderVerses(count) {
   shownCount = count;
   const surah = Number(els.surah.value);
   const wanted = els.meaningOn.checked && verses.length > 0;
-  const meaning = wanted ? meaningOf(surah) : null;
+  const lang = els.meaningLanguage.value;
+  const meaning = wanted ? meaningOf(lang, surah) : null;
   els.meaningCredit.hidden = !wanted;
-  if (meaning) els.meaningCredit.textContent = `English meaning: ${meaningCredit()}`;
-  else if (wanted) fetchMeaning(surah);
-  const shown = Math.min(count, MAX_SHOWN);
-  const more = verses.length - Math.min(count, verses.length);
-  const start = Math.max(0, Math.min(count, verses.length) - MAX_SHOWN); // keep the newest in view
-  els.verse.innerHTML = verses
-    .slice(start, start + shown)
+  if (meaning) els.meaningCredit.textContent = t('meaningCredit', { credit: meaningCredit(lang) });
+  else if (wanted) fetchMeaning(surah, lang);
+  // While following a recitation only the latest verses show, newest at the
+  // bottom. Otherwise the whole range shows, starting from its first verse.
+  const following = Boolean(live || session) || count < verses.length;
+  const visible = following ? verses.slice(Math.max(0, count - MAX_SHOWN), count) : verses;
+  els.verse.innerHTML = visible
     .map((v) => {
       // A hidden verse hides its meaning too, or it would give the verse away.
       if (hideText) return `<span><span class="blank"></span><span class="end">﴿${v.ayah}﴾</span></span>`;
       const text = `<span>${v.text} <span class="end">﴿${v.ayah}﴾</span></span>`;
       return meaning?.[v.ayah - 1] ? `<div class="with-meaning">${text}${meaningHtml(meaning[v.ayah - 1])}</div>` : text;
     })
-    .join(' ') + (more > 0 && count === verses.length ? `<p class="more">+ ${more} more verses in this range</p>` : '');
-  // While verses are being revealed one by one, keep the newest in view.
-  els.verse.scrollTop = count < verses.length ? els.verse.scrollHeight : 0;
+    .join(' ');
+  els.verse.scrollTop = following ? els.verse.scrollHeight : 0;
 }
 
 document.getElementById('toggle-hide').addEventListener('click', (e) => {
   hideText = !hideText;
   e.currentTarget.setAttribute('aria-pressed', String(hideText));
-  e.currentTarget.textContent = hideText ? 'Show text' : 'Hide text';
-  renderVerses(session ? session.shown : verses.length);
+  e.currentTarget.textContent = t(hideText ? 'showText' : 'hideText');
+  renderVerses(shownCount || verses.length);
 });
 
 function pickMime() {
@@ -258,13 +305,14 @@ let live = null; // live-correction session while Listen is on
 
 // The range and reciter must not change while a recitation is being followed.
 function lockSettings(locked) {
-  for (const el of [els.surah, els.from, els.to, els.reciter, els.liveOn]) el.disabled = locked;
+  for (const el of [els.language, els.surah, els.from, els.to, els.reciter, els.liveOn]) el.disabled = locked;
   document.getElementById('surah-rows').inert = locked;
 }
 
 function setRecording(on) {
   els.listen.classList.toggle('recording', on);
-  els.listenLabel.textContent = on ? 'Stop' : 'Listen';
+  els.listenLabel.dataset.i18n = on ? 'stop' : 'listen';
+  els.listenLabel.textContent = t(els.listenLabel.dataset.i18n);
   lockSettings(on);
 }
 
@@ -281,7 +329,7 @@ async function toggleListen() {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch {
-    els.status.textContent = 'Microphone access was denied.';
+    els.status.textContent = t('micDenied');
     return;
   }
   if (els.liveOn.checked || anySurah()) {
@@ -296,12 +344,12 @@ async function toggleListen() {
   recorder.onstop = async () => {
     stream.getTracks().forEach((t) => t.stop());
     els.listen.disabled = true;
-    els.status.textContent = 'Checking...';
+    els.status.textContent = t('checking');
     try {
       await checkRecording(new Blob(chunks, { type: recorder.mimeType }));
       els.status.textContent = '';
     } catch (err) {
-      els.status.textContent = `Error: ${err.message}`;
+      els.status.textContent = t('error', { message: err.message });
     } finally {
       els.listen.disabled = false;
     }
@@ -328,12 +376,12 @@ async function toggleListen() {
       session.shown += 1;
       session.lastVoice = now;
       renderVerses(session.shown);
-      els.status.textContent = `Quiet for a while, so verse ${session.shown} is shown. Keep reciting.`;
+      els.status.textContent = t('quietShown', { n: session.shown });
     }
   }, TICK_MS);
 
   setRecording(true);
-  els.status.textContent = 'Listening... press Stop when finished.';
+  els.status.textContent = t('listeningStop');
   els.result.hidden = true;
 }
 
@@ -392,8 +440,8 @@ async function listenLive(stream) {
         return first + n === mistake.index ? `<mark ${attrs}>${w}</mark>` : `<span ${attrs}>${w}</span>`;
       })
       .join(' ');
-    const what = mistake.operation === 'omission' ? 'You skipped the marked word.' : `I heard “${escapeHtml(mistake.observed)}”.`;
-    els.correction.innerHTML = `<p>${what} Listen to verse ${verse.ayah}:</p>${words} <span class="end">﴿${verse.ayah}﴾</span>`;
+    const what = mistake.operation === 'omission' ? t('skipped') : t('iHeard', { word: escapeHtml(mistake.observed) });
+    els.correction.innerHTML = `<p>${what} ${t('listenTo', { ayah: verse.ayah })}</p>${words} <span class="end">﴿${verse.ayah}﴾</span>`;
     els.correction.hidden = false;
     shown = Math.max(shown, i + 1);
     renderVerses(shown);
@@ -413,7 +461,7 @@ async function listenLive(stream) {
     els.status.textContent = '';
     renderVerses(verses.length);
     if (marks.size === 0) {
-      els.status.textContent = range ? 'I did not hear any of these verses.' : 'I could not tell which verse that was. Try reciting a few more words.';
+      els.status.textContent = t(range ? 'heardNone' : 'unknownVerse');
       if (listening) chooseAnyAgain();
       return;
     }
@@ -446,7 +494,7 @@ async function listenLive(stream) {
   els.correction.hidden = true;
   els.liveWords.hidden = true;
   if (!listening) renderVerses(1);
-  els.status.textContent = 'Listening... recite now.';
+  els.status.textContent = t('listeningNow');
 
   try {
     live = await startLive({
@@ -457,7 +505,7 @@ async function listenLive(stream) {
       find: async (body) => {
         const found = await post('/api/find', body);
         if (!found.surah) {
-          els.status.textContent = 'Keep reciting, I am finding the verse...';
+          els.status.textContent = t('finding');
           return null;
         }
         els.surah.value = found.surah;
@@ -467,7 +515,7 @@ async function listenLive(stream) {
         verses = (await json(`/api/verses?${q}`)).verses;
         follow();
         renderVerses(1);
-        els.status.textContent = `Found ${surahs.find((s) => s.number === found.surah).transliteration}, verse ${found.ayah}. Keep reciting.`;
+        els.status.textContent = t('found', { surah: surahName(surahs.find((s) => s.number === found.surah)), ayah: found.ayah });
         return { verses, verseOfWord };
       },
       hintSeconds: () => (els.hintOn.checked ? Math.max(3, Number(els.hint.value) || 5) : null),
@@ -491,23 +539,23 @@ async function listenLive(stream) {
         }
         renderLiveWords();
         showCorrection(mistake);
-        els.status.textContent = 'Listen to the reciter...';
+        els.status.textContent = t('listenToReciter');
       },
       onResume: (ayah) => {
-        els.status.textContent = `Now repeat verse ${ayah}.`;
+        els.status.textContent = t('repeat', { ayah });
       },
       onPrompt: (verseIndex) => {
         shown = Math.max(shown, verseIndex + 1);
         renderVerses(shown);
         els.correction.hidden = true;
-        els.status.textContent = `Listen to verse ${verses[verseIndex].ayah}...`;
+        els.status.textContent = t('listenVerse', { ayah: verses[verseIndex].ayah });
       },
       onError: (err) => {
-        els.status.textContent = `Error: ${err.message}`;
+        els.status.textContent = t('error', { message: err.message });
       },
       onStopping: () => {
         els.listen.disabled = true;
-        els.status.textContent = 'Checking...';
+        els.status.textContent = t('checking');
       },
       onStopped: () => {
         els.listen.disabled = false;
@@ -517,7 +565,7 @@ async function listenLive(stream) {
   } catch (err) {
     stream.getTracks().forEach((t) => t.stop());
     setRecording(false);
-    els.status.textContent = `Error: ${err.message}`;
+    els.status.textContent = t('error', { message: err.message });
   }
 }
 
@@ -618,8 +666,6 @@ function saveSession(data) {
   localStorage.setItem(HISTORY_KEY, JSON.stringify(sessions.slice(0, MAX_SESSIONS)));
 }
 
-const KIND_LABEL = { wrong: 'Wrong', check: 'Check this', missed: 'Missed', extra: 'Extra' };
-
 function renderHistory() {
   const filter = els.historyFilter.value;
   const rows = [];
@@ -630,24 +676,26 @@ function renderHistory() {
     }
   }
   if (rows.length === 0) {
-    els.historyList.innerHTML = `<li><span class="empty">${loadSessions().length ? 'No mistakes match this filter.' : 'No mistakes saved yet. Recite and press Stop to see them here.'}</span></li>`;
+    els.historyList.innerHTML = `<li><span class="empty">${t(loadSessions().length ? 'noMatch' : 'noMistakes')}</span></li>`;
     return;
   }
   els.historyList.innerHTML = rows
     .slice(0, 300)
     .map(({ session, m }) => {
-      const when = new Date(session.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-      const where = `${session.surah}:${m.ayah} ${session.surahName ? '· ' + session.surahName : ''}`;
+      const when = new Date(session.at).toLocaleString(locale() ?? [], { dateStyle: 'medium', timeStyle: 'short' });
+      const info = surahs.find((s) => s.number === session.surah);
+      const name = info ? surahName(info) : session.surahName;
+      const where = `${session.surah}:${m.ayah} ${name ? '· ' + name : ''}`;
       // Green is for the right word; pressing red says the wrong one.
       const attrs = wordAttrs({ surah: session.surah, ayah: m.ayah, word: m.word, expected: m.expected, heard: m.heard }) + (m.clip ? ` data-clip="${escapeHtml(m.clip)}"` : '');
       const expected = m.expected ? `<span class="ok" ${attrs}>${m.expected}</span>` : '';
       const heard = !m.heard ? '' : m.expected ? `<span class="bad" ${attrs} data-own="1">${m.heard}</span>` : `<span class="bad">${m.heard}</span>`;
-      const words = m.kind === 'missed' ? `${expected}<small>not said</small>` : m.kind === 'extra' ? `${heard}` : `${expected} → ${heard}`;
+      const words = m.kind === 'missed' ? `${expected}<small>${t('notSaid')}</small>` : m.kind === 'extra' ? `${heard}` : `${expected} → ${heard}`;
       return `<li>
         <span class="when">${when}</span>
         <span class="where">${escapeHtml(where)}</span>
         <span class="words">${words}</span>
-        <span class="chip ${m.kind === 'wrong' ? 'bad' : m.kind === 'missed' ? 'skip' : m.kind === 'extra' ? 'bad' : 'unsure'}">${KIND_LABEL[m.kind]}</span>
+        <span class="chip ${m.kind === 'wrong' ? 'bad' : m.kind === 'missed' ? 'skip' : m.kind === 'extra' ? 'bad' : 'unsure'}">${t(`kind.${m.kind}`)}</span>
       </li>`;
     })
     .join('');
@@ -657,9 +705,11 @@ function escapeHtml(text) {
   return text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function showResult({ heard, identified, expectedWords, judgment }) {
+function showResult(data) {
+  const { heard, identified, expectedWords, judgment } = data;
+  lastResult = data;
   els.result.hidden = false;
-  els.heard.textContent = heard || '(nothing recognized)';
+  els.heard.textContent = heard || t('nothing');
   els.heard.parentElement.hidden = heard === undefined; // live mode has no single transcript
 
   const byExpected = new Map();
@@ -680,20 +730,20 @@ function showResult({ heard, identified, expectedWords, judgment }) {
   els.words.innerHTML = expectedWords
     .map((word, i) => {
       const w = byExpected.get(i);
-      const shown = w && w.operation === 'substitution' && w.observed ? `${word} <small>(heard ${w.observed})</small>` : word;
+      const shown = w && w.operation === 'substitution' && w.observed ? `${word} <small>${t('heardWord', { word: w.observed })}</small>` : word;
       const attrs = wordAttrs({ ...placeOfWord(i), expected: word, heard: w && w.operation === 'substitution' ? w.observed : '' });
-      return `<span class="${cls(w)}" title="${w ? w.operation : 'not reached'}" ${attrs}>${shown}</span>`;
+      return `<span class="${cls(w)}" title="${w ? w.operation : t('notReached')}" ${attrs}>${shown}</span>`;
     })
     .join('');
 
   const pct = (x) => (x == null ? 'n/a' : `${Math.round(x)}%`);
-  const id = identified ? ` Best match: ${identified.surah}:${identified.ayah}${identified.ayah_end ? '-' + identified.ayah_end : ''}.` : '';
-  els.score.textContent = `Correct ${judgment.correct} of ${judgment.counted ?? expectedWords.length} words. Score ${pct(judgment.overallPercent)}.${id}`;
-  els.extra.textContent = extras.length ? `Extra words said: ${extras.join(' ')}` : '';
+  const id = identified ? ` ${t('bestMatch', { verse: `${identified.surah}:${identified.ayah}${identified.ayah_end ? '-' + identified.ayah_end : ''}` })}` : '';
+  els.score.textContent = `${t('score', { correct: judgment.correct, total: judgment.counted ?? expectedWords.length, score: pct(judgment.overallPercent) })}${id}`;
+  els.extra.textContent = extras.length ? t('extraSaid', { words: extras.join(' ') }) : '';
 
   const mistakes = judgment.words.filter((w) => w.judgment === 'apparent-error' || w.judgment === 'uncertain');
   els.corrections.innerHTML = mistakes.length
-    ? '<p><strong>Listen to the correct recitation:</strong></p>' +
+    ? `<p><strong>${t('listenCorrect')}</strong></p>` +
       verses.map((v) => `<div class="correction">${v.text} <span class="end">﴿${v.ayah}﴾</span><audio controls preload="none" src="${v.audio}"></audio></div>`).join('')
     : '';
 }
@@ -716,13 +766,30 @@ document.getElementById('surah-rows').addEventListener('click', (e) => {
   if (row) openSurah(Number(row.dataset.surah));
 });
 els.clearHistory.addEventListener('click', () => {
-  if (confirm('Delete all saved mistakes and sessions in this browser?')) {
+  if (confirm(t('confirmClear'))) {
     localStorage.removeItem(HISTORY_KEY);
     clearClips();
     renderHistory();
   }
 });
+els.language.innerHTML = LANGUAGES.map((l) => `<option value="${l.id}">${l.name}</option>`).join('');
+els.language.value = language();
+
+const theme = $('theme');
+function showTheme(name) {
+  if (name === 'dark') document.documentElement.dataset.theme = 'dark';
+  else delete document.documentElement.dataset.theme;
+  document.querySelector('meta[name="theme-color"]').content = name === 'dark' ? '#131d1c' : '#147a3d';
+}
+theme.value = localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light';
+showTheme(theme.value);
+theme.addEventListener('change', () => {
+  localStorage.setItem(THEME_KEY, theme.value);
+  showTheme(theme.value);
+});
+els.meaningLanguage.innerHTML = els.language.innerHTML;
+applyLanguage();
 renderHistory();
 init().catch((err) => {
-  els.status.textContent = `Could not load: ${err.message}`;
+  els.status.textContent = t('couldNotLoad', { message: err.message });
 });
