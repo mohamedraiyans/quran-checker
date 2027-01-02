@@ -4,6 +4,7 @@ import { computeSurahStatus, BANDS } from './progress.js';
 import { startLive } from './live.js';
 import { json, prepare } from './api.js';
 import { createWordBox } from './word.js';
+import { cutWord, saveClip, loadClip, deleteClip, clearClips } from './clips.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -65,12 +66,14 @@ function placeOfWord(i) {
   return null;
 }
 
-function tapped(e) {
+async function tapped(e) {
   const el = e.target.closest('[data-tap]');
   if (!el) return;
   e.preventDefault(); // a long press must not open the browser's own menu
   const { surah, ayah, word, expected, heard } = el.dataset;
-  openWordBox({ surah: Number(surah), ayah: Number(ayah), word: Number(word), expected, heard, clip: clips.get(`${surah}:${ayah}:${word}`) });
+  const { clip: saved, own } = el.dataset;
+  const clip = saved ? await loadClip(saved) : clips.get(`${surah}:${ayah}:${word}`);
+  openWordBox({ surah: Number(surah), ayah: Number(ayah), word: Number(word), expected, heard, clip, playWrong: own === '1' });
 }
 document.addEventListener('click', tapped);
 document.addEventListener('contextmenu', tapped);
@@ -327,6 +330,12 @@ async function listenLive(stream) {
     const p = placeOfWord(i);
     if (p && pcm) clips.set(`${p.surah}:${p.ayah}:${p.word}`, pcm);
   };
+  // A wrong word: keep just that word, now and with the saved history.
+  const markSlip = (i, mark, pcm, span) => {
+    const clip = cutWord(pcm, span);
+    marks.set(i, { ...mark, clip });
+    keepClip(i, clip);
+  };
   let shown = 1;
 
   const renderLiveWords = () => {
@@ -427,11 +436,11 @@ async function listenLive(stream) {
       },
       hintSeconds: () => (els.hintOn.checked ? Math.max(3, Number(els.hint.value) || 5) : null),
       onAccepted: (indices, unsure, pcm) => {
-        // Keep the audio of each word, but not over the attempt that was wrong.
-        for (const i of indices) if (marks.get(i)?.judgment !== 'apparent-error') keepClip(i, pcm);
-        for (const { index, observed } of unsure) {
-          if (!marks.has(index)) marks.set(index, { operation: 'substitution', judgment: 'uncertain', observed });
+        for (const { index, observed, span } of unsure) {
+          if (!marks.has(index)) markSlip(index, { operation: 'substitution', judgment: 'uncertain', observed }, pcm, span);
         }
+        // Keep the audio of correct words, but not over an attempt that was wrong.
+        for (const i of indices) if (!marks.get(i)?.clip) keepClip(i, pcm);
         for (const i of indices) if (!marks.has(i)) marks.set(i, { operation: 'match', judgment: 'correct' });
         if (indices.length) {
           shown = Math.max(shown, verseOfWord[Math.max(...indices)] + 1);
@@ -440,10 +449,9 @@ async function listenLive(stream) {
         renderLiveWords();
       },
       onMistake: (mistake, pcm) => {
-        if (mistake.operation !== 'omission') keepClip(mistake.index, pcm);
         // The first slip is what gets saved, even if the repeat is correct.
         if (!marks.has(mistake.index) || marks.get(mistake.index).judgment === 'correct') {
-          marks.set(mistake.index, { operation: mistake.operation, judgment: mistake.judgment, observed: mistake.observed });
+          markSlip(mistake.index, { operation: mistake.operation, judgment: mistake.judgment, observed: mistake.observed }, pcm, mistake.span);
         }
         renderLiveWords();
         showCorrection(mistake);
@@ -503,6 +511,11 @@ async function checkRecording(blob) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ surah: Number(els.surah.value), from: Number(els.from.value), to: Number(els.to.value), pcm: toBase64(pcm) }),
   });
+  for (const w of data.judgment.words) {
+    w.clip = cutWord(pcm, w.span);
+    const p = w.expectedIndex == null ? null : placeOfWord(w.expectedIndex);
+    if (p && w.clip) clips.set(`${p.surah}:${p.ayah}:${p.word}`, w.clip);
+  }
   renderVerses(verses.length); // after Stop, show the whole range
   showResult(data);
   saveSession(data);
@@ -530,9 +543,9 @@ function mistakesFrom(judgment, verses) {
     const ayah = ayahOfWord[w.expectedIndex] ?? verses[0]?.ayah ?? 1;
     const word = numberInVerse[w.expectedIndex];
     if (w.judgment === 'apparent-error') {
-      out.push({ ayah, word, kind: w.operation === 'omission' ? 'missed' : 'wrong', expected: w.expected || '', heard: w.observed || '' });
+      out.push({ ayah, word, kind: w.operation === 'omission' ? 'missed' : 'wrong', expected: w.expected || '', heard: w.observed || '', clip: w.clip });
     } else if (w.judgment === 'uncertain') {
-      out.push({ ayah, word, kind: 'check', expected: w.expected || '', heard: w.observed || '' });
+      out.push({ ayah, word, kind: 'check', expected: w.expected || '', heard: w.observed || '', clip: w.clip });
     }
   }
   return out;
@@ -558,6 +571,14 @@ function saveSession(data) {
     score: data.judgment.overallPercent == null ? null : Math.round(data.judgment.overallPercent),
     mistakes: mistakesFrom(data.judgment, verses),
   });
+  // The audio goes to its own store; the history only remembers where.
+  sessions[0].mistakes.forEach((m, n) => {
+    if (!m.clip) return delete m.clip;
+    const id = `${sessions[0].at}:${n}`;
+    saveClip(id, m.clip);
+    m.clip = id;
+  });
+  for (const old of sessions.slice(MAX_SESSIONS)) for (const m of old.mistakes) if (m.clip) deleteClip(m.clip);
   localStorage.setItem(HISTORY_KEY, JSON.stringify(sessions.slice(0, MAX_SESSIONS)));
 }
 
@@ -581,8 +602,10 @@ function renderHistory() {
     .map(({ session, m }) => {
       const when = new Date(session.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
       const where = `${session.surah}:${m.ayah} ${session.surahName ? '· ' + session.surahName : ''}`;
-      const expected = m.expected ? `<span class="ok" ${wordAttrs({ surah: session.surah, ayah: m.ayah, word: m.word, expected: m.expected, heard: m.heard })}>${m.expected}</span>` : '';
-      const heard = m.heard ? `<span class="bad">${m.heard}</span>` : '';
+      // Green is for the right word; pressing red says the wrong one.
+      const attrs = wordAttrs({ surah: session.surah, ayah: m.ayah, word: m.word, expected: m.expected, heard: m.heard }) + (m.clip ? ` data-clip="${escapeHtml(m.clip)}"` : '');
+      const expected = m.expected ? `<span class="ok" ${attrs}>${m.expected}</span>` : '';
+      const heard = !m.heard ? '' : m.expected ? `<span class="bad" ${attrs} data-own="1">${m.heard}</span>` : `<span class="bad">${m.heard}</span>`;
       const words = m.kind === 'missed' ? `${expected}<small>not said</small>` : m.kind === 'extra' ? `${heard}` : `${expected} → ${heard}`;
       return `<li>
         <span class="when">${when}</span>
@@ -659,6 +682,7 @@ document.getElementById('surah-rows').addEventListener('click', (e) => {
 els.clearHistory.addEventListener('click', () => {
   if (confirm('Delete all saved mistakes and sessions in this browser?')) {
     localStorage.removeItem(HISTORY_KEY);
+    clearClips();
     renderHistory();
   }
 });
