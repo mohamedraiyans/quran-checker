@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { followRecitation, secondOpinion, findStart } from '../src/follow.js';
+import { wordTimes } from '../src/recognizer.js';
 import { loadQuranNode } from '../src/quran.js';
 
 const quran = await loadQuranNode();
@@ -89,7 +90,7 @@ test('after verses 1 and 2, a wrong recitation is corrected at verse 3', () => {
 test('a near miss on verse 1 does not hide that verse 2 was skipped', () => {
   const r = follow(0, 'قل هو الله واحد لم يلد ولم يولد');
   assert.equal(r.mistake.index, 4);
-  assert.deepEqual(r.unsure, [{ index: 3, observed: 'واحد' }]);
+  assert.deepEqual(r.unsure, [{ index: 3, observed: 'واحد', at: 3 }]);
 });
 
 test('finds where a child began when no verse was chosen', () => {
@@ -109,4 +110,17 @@ test('a last word is not matched to a look-alike in the next verse', () => {
   const r = followRecitation({ expected: words, verseStarts: starts, position: 0, heard: 'الذي يوسوس في صدور الناس', final: true });
   assert.equal(r.mistake, null);
   assert.equal(r.position, 5);
+});
+
+test('a heard word keeps its place, so its audio can be cut out', () => {
+  assert.equal(follow(0, 'بسم الله الرحمن الرحيم قل هو الرحمن احد').mistake.at, 6);
+});
+
+test('word times follow the frames the letters came from', () => {
+  const vocab = { 0: '▁ab', 1: 'c', 2: '▁d' };
+  const frames = [3, 0, 0, 1, 3, 2, 2, 3]; // 3 is the blank
+  const logprobs = new Float32Array(frames.length * 4).fill(-9);
+  frames.forEach((id, t) => (logprobs[t * 4 + id] = 0));
+  const words = wordTimes({ logprobs, timeSteps: frames.length, vocabSize: 4, blankId: 3 }, vocab, 8);
+  assert.deepEqual(words, [{ text: 'abc', start: 1, end: 4.8 }, { text: 'd', start: 5, end: 7.8 }]);
 });

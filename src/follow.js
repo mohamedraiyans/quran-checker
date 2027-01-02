@@ -72,6 +72,7 @@ export function followRecitation({ expected, verseStarts, position, heard, final
     words = stripOpening(words, BISMILLAH, expected);
   }
   if (words.length === 0 || position >= expected.length) return unchanged;
+  const dropped = heard.trim().split(/\s+/).length - words.length; // opening words
 
   const { start, result } = alignFromBestStart(expected, verseStarts, position, words);
   const trusted = final ? words.length : words.length - 1;
@@ -100,13 +101,14 @@ export function followRecitation({ expected, verseStarts, position, heard, final
     // A near miss is often the model mishearing, so it only interrupts when the
     // child said another word of the passage instead (يلد for يولد).
     if (wrong && w.judgment === 'uncertain' && !passageWords.has(unstretched(w.observed))) {
-      unsure.push({ index, observed: w.observed });
+      unsure.push({ index, observed: w.observed, at: dropped + w.recognizedIndex });
       wrong = false;
     }
     if (wrong) {
       // A swapped word waits for the pause, when the transcript is more reliable.
       if (!final && w.judgment === 'uncertain') break;
       const mistake = { index, expected: expected[index], observed: w.observed ?? '', operation: w.operation, judgment: w.judgment };
+      if (w.recognizedIndex != null) mistake.at = dropped + w.recognizedIndex;
       return { position: Math.max(next, index), accepted, unsure, mistake };
     }
     accepted.push(index);

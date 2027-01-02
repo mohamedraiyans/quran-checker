@@ -70,7 +70,7 @@ The first visit downloads about 104 MB of model files from Hugging Face; the bro
 
 ---
 
-**Hear any word:** tap or long-press a coloured word (while reciting, in the result, or in the mistake history) to hear that word, the whole verse from either reciter, and, until the page is closed, your own attempt. The single-word recordings come from audio.qurancdn.com; check their terms before publishing the app widely.
+**Hear any word:** tap or long-press a coloured word (while reciting, in the result, or in the mistake history) to hear that word, the whole verse from either reciter, and your own attempt. In the mistake history, pressing the **red** word says the wrong word (a reciter's recording if that word occurs in the Quran, otherwise the device's Arabic computer voice), with your own attempt (cut from your recording) as a second button. The **green** word offers the correct audio. Your clips are stored only in that browser, and **Clear** deletes them. For words you got right, your audio is kept only until the page is closed. The single-word recordings come from audio.qurancdn.com; check their terms before publishing the app widely.
 
 ### Voice tests
 

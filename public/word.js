@@ -1,5 +1,5 @@
 // The box that opens when a word is tapped or long-pressed: hear the word, the
-// verse from either reciter, and (during this visit) your own attempt.
+// verse from either reciter, the wrong word the app heard, and your own attempt.
 
 const RATE = 16000;
 const WORD_AUDIO = 'https://audio.qurancdn.com/wbw/';
@@ -52,6 +52,7 @@ export function createWordBox({ json, onOpen, onClose }) {
 
   box.addEventListener('close', () => {
     player.pause();
+    window.speechSynthesis?.cancel();
     if (ownUrl) URL.revokeObjectURL(ownUrl);
     ownUrl = null;
     opened += 1;
@@ -61,17 +62,51 @@ export function createWordBox({ json, onOpen, onClose }) {
     if (e.target === box) box.close(); // a tap outside the box
   });
 
-  const button = (label, src) => {
+  const plainButton = (label, action) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'ghost';
     b.textContent = label;
-    b.addEventListener('click', () => {
+    b.addEventListener('click', () => action(b));
+    return b;
+  };
+
+  const button = (label, src) =>
+    plainButton(label, (b) => {
+      window.speechSynthesis?.cancel();
       player.src = src;
       player.play().catch(() => (b.textContent = `${label} (could not play, check the internet)`));
     });
-    return b;
-  };
+
+  // The device's Arabic voice, for a word no reciter ever said.
+  function speak(text, b) {
+    player.pause();
+    const voices = speechSynthesis.getVoices();
+    const voice = voices.find((v) => v.lang.toLowerCase().startsWith('ar'));
+    if (voices.length && !voice) {
+      b.textContent = 'This device has no Arabic voice (add one in its speech settings)';
+      return;
+    }
+    const say = new SpeechSynthesisUtterance(text);
+    say.lang = voice?.lang ?? 'ar-SA';
+    if (voice) say.voice = voice;
+    say.rate = 0.7;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(say);
+  }
+
+  // A button that says the wrong word: a reciter's recording when the word is
+  // in the Quran, otherwise the computer voice.
+  async function wrongWord(heard) {
+    try {
+      const at = await json(`/api/where?${new URLSearchParams({ text: heard })}`);
+      const url = at.surah ? await wordAudio(at.surah, at.ayah, at.word, at.count) : null;
+      if (url) return button('Hear the wrong word (reciter)', url);
+    } catch {
+      // fall back to the computer voice
+    }
+    return window.speechSynthesis ? plainButton('Hear the wrong word (computer voice)', (b) => speak(heard, b)) : null;
+  }
 
   const line = (className, text) => {
     const p = document.createElement('p');
@@ -80,21 +115,25 @@ export function createWordBox({ json, onOpen, onClose }) {
     return p;
   };
 
-  return async function open({ surah, ayah, word, expected, heard, clip }) {
+  return async function open({ surah, ayah, word, expected, heard, clip, playWrong }) {
     if (box.open) return;
     const me = ++opened;
     onOpen();
     const actions = document.createElement('div');
     actions.className = 'word-actions';
-    const done = document.createElement('button');
-    done.type = 'button';
-    done.className = 'ghost';
-    done.textContent = 'Close';
-    done.addEventListener('click', () => box.close());
+    const done = plainButton('Close', () => box.close());
     box.replaceChildren(line('word-big', expected), line('word-where', `Surah ${surah}, verse ${ayah}`), actions, done);
     if (heard) box.children[1].after(line('word-heard', `The app heard: ${heard}`));
     box.showModal();
-
+    // Looked up alongside the rest, so nothing waits for it.
+    if (heard) {
+      wrongWord(heard).then((wrong) => {
+        if (me !== opened || !wrong) return;
+        actions.prepend(wrong);
+        if (playWrong) wrong.click(); // the red word was pressed
+      });
+    }
+    if (clip) actions.append(button('Hear what you said', (ownUrl = wavUrl(clip))));
     try {
       const { reciters } = await json('/api/reciters');
       let words = [];
@@ -105,7 +144,6 @@ export function createWordBox({ json, onOpen, onClose }) {
         words = verse.words;
         actions.append(button(`Whole verse: ${r.name}`, verse.audio));
       }
-      if (clip) actions.append(button('Hear what you said', (ownUrl = wavUrl(clip))));
       const number = word || words.indexOf(expected) + 1;
       const single = number > 0 ? await wordAudio(surah, ayah, number, words.length) : null;
       if (me === opened && single) actions.prepend(button('This word only', single));

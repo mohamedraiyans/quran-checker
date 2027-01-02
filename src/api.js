@@ -34,6 +34,12 @@ export function createApi({ quran, recognizer }) {
     return ok({ surah, from, to, verses: list });
   }
 
+  // Where in the audio (seconds) a heard word is, so it can be played back.
+  function addSpan(target, times, at, lead = 0) {
+    const t = at == null ? null : times[at];
+    if (t) target.span = [Math.max(0, t.start - lead), Math.max(0, t.end - lead)];
+  }
+
   // Live following of one short stretch of audio.
   async function follow(allVerses, body, pcm) {
     const expected = [];
@@ -48,8 +54,10 @@ export function createApi({ quran, recognizer }) {
     // On silence the model can invent a word, so skip clips without speech.
     if (!recognizer.hasSpeech(pcm)) return ok({ heard: '', position, accepted: [], unsure: [], mistake: null });
 
-    const read = async (audio) => {
-      const heard = (await recognizer.transcribe(audio)).transcript ?? '';
+    // `lead` is the silence added before the clip, to take off the word times.
+    const read = async (audio, lead = 0) => {
+      const result = await recognizer.transcribe(audio);
+      const heard = result.transcript ?? '';
       let starts = verseStarts;
       // The first words after "any surah" may begin in the middle of a verse.
       if (body.anywhere === true) {
@@ -57,6 +65,7 @@ export function createApi({ quran, recognizer }) {
         starts = [position, ...verseStarts.filter((s) => s > position)];
       }
       const step = followRecitation({ expected, verseStarts: starts, position, heard, final: final === true, ignore: Array.isArray(ignore) ? ignore : [] });
+      for (const w of [step.mistake, ...step.unsure]) if (w) addSpan(w, result.words, w.at, lead);
       return { heard, ...step };
     };
     let step = await read(pcm);
@@ -67,21 +76,37 @@ export function createApi({ quran, recognizer }) {
     if (step.mistake && !(body.quick === true && step.mistake.operation === 'omission')) {
       const padded = new Float32Array(pcm.length + 16000);
       padded.set(pcm, 8000);
-      step = secondOpinion(step, await read(padded));
+      step = secondOpinion(step, await read(padded, 0.5));
     }
     return ok(step);
   }
 
+  // Each verse as one line of normalized words, built on first use.
+  let verseLines = null;
+  const lines = () =>
+    (verseLines ??= quran.verses.map((v) => ` ${quran.matchWords(v).map((w) => normalizeArabicForJudge(w.text)).join(' ')} `));
+
+  // Where a reciter says this word, if it is a word of the Quran at all.
+  function where(params) {
+    const wanted = normalizeArabicForJudge(params.get('text') || '');
+    // The text writes a long hamza as two letters (ءا) where speech has one.
+    const forms = [` ${wanted} `, ` ${wanted.replace(/^\u0627/, '\u0621\u0627')} `];
+    const i = wanted ? lines().findIndex((line) => forms.some((f) => line.includes(f))) : -1;
+    if (i < 0) return ok({ surah: 0 });
+    const words = lines()[i].trim().split(' ');
+    const at = words.findIndex((w) => forms.includes(` ${w} `));
+    const v = quran.verses[i];
+    return ok({ surah: v.s, ayah: v.a, word: at + 1, count: words.length });
+  }
+
   // The recognizer will not guess from two or three words. They are enough
   // when exactly one verse of the Quran has that run of words.
-  let verseLines = null;
   function onlyVerseWith(transcript) {
     const words = normalizeArabicForJudge(transcript).split(' ').filter(Boolean);
     if (words.length < 2 || words.join('').length < 6) return null;
-    verseLines ??= quran.verses.map((v) => ` ${quran.matchWords(v).map((w) => normalizeArabicForJudge(w.text)).join(' ')} `);
     const phrase = ` ${words.join(' ')} `;
     const hits = [];
-    for (let i = 0; i < verseLines.length && hits.length < 2; i++) if (verseLines[i].includes(phrase)) hits.push(quran.verses[i]);
+    for (let i = 0; i < lines().length && hits.length < 2; i++) if (lines()[i].includes(phrase)) hits.push(quran.verses[i]);
     return hits.length === 1 ? hits[0] : null;
   }
 
@@ -123,6 +148,7 @@ export function createApi({ quran, recognizer }) {
 
     const judged = recognizer.judge(judgedWords, asr.transcript ?? '', verseBoundaries);
     const judgment = completeToFullRange(judged, expectedWords, judgedWords.length);
+    for (const w of judgment.words) if (w.judgment !== 'correct') addSpan(w, asr.words, w.recognizedIndex);
     return ok({ heard: asr.transcript ?? '', identified, expectedWords, judgment });
   }
 
@@ -133,6 +159,7 @@ export function createApi({ quran, recognizer }) {
         return ok({ default: DEFAULT_RECITER, reciters: Object.values(RECITERS).map((r) => ({ id: r.id, name: r.name })) });
       }
       if (path === '/api/verses') return verses(params);
+      if (path === '/api/where') return where(params);
       return fail(404, 'not found');
     },
 
