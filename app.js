@@ -4,6 +4,7 @@ import { computeSurahStatus, BANDS } from './progress.js';
 import { startLive } from './live.js';
 import { json, prepare } from './api.js';
 import { createWordBox } from './word.js';
+import { loadMeaning, meaningOf, meaningCredit } from './meaning.js';
 import { cutWord, saveClip, loadClip, deleteClip, clearClips } from './clips.js';
 
 const $ = (id) => document.getElementById(id);
@@ -13,10 +14,11 @@ const els = {
   result: $('result'), heard: $('heard'), score: $('score'),
   words: $('words'), extra: $('extra'), corrections: $('corrections'),
   historyList: $('history-list'), historyFilter: $('history-filter'), clearHistory: $('clear-history'),
-  liveOn: $('liveOn'), correction: $('correction'), liveWords: $('live-words'),
+  liveOn: $('liveOn'), meaningOn: $('meaningOn'), meaningCredit: $('meaning-credit'), correction: $('correction'), liveWords: $('live-words'),
 };
 
 const HISTORY_KEY = 'quranChecker.sessions.v1';
+const MEANING_KEY = 'quranChecker.meaning';
 
 const STATUS_LABEL = {
   learned: 'Learned',
@@ -86,6 +88,12 @@ async function init() {
   els.reciter.innerHTML = r.reciters.map((x) => `<option value="${x.id}">${x.name}</option>`).join('');
   els.reciter.value = r.default;
   els.surah.value = ANY;
+  els.meaningOn.checked = localStorage.getItem(MEANING_KEY) === '1'; // off unless ticked before
+  els.meaningOn.addEventListener('change', () => {
+    localStorage.setItem(MEANING_KEY, els.meaningOn.checked ? '1' : '0');
+    if (verses.length) renderVerses(shownCount);
+    else els.meaningCredit.hidden = true;
+  });
   els.surah.addEventListener('change', () => {
     const info = surahs.find((s) => s.number === Number(els.surah.value));
     els.from.value = 1;
@@ -165,6 +173,7 @@ function clampRange() {
 // "Any surah" has no range to show until something has been recited.
 function showAnySurah() {
   verses = [];
+  els.meaningCredit.hidden = true;
   els.from.disabled = els.to.disabled = true;
   els.verse.innerHTML = '<p class="more">Start reciting from anywhere in the Quran. I will find the verse.</p>';
 }
@@ -192,18 +201,45 @@ async function loadVerses() {
 const MAX_SHOWN = 10;
 let hideText = false;
 
+let shownCount = 0;
+
+// The meaning under one verse. Their text is shown unchanged, footnotes included.
+function meaningHtml({ translation, footnotes }) {
+  const notes = footnotes ? `<details><summary>Notes</summary><p>${escapeHtml(footnotes)}</p></details>` : '';
+  return `<div class="meaning" dir="ltr" lang="en"><p>${escapeHtml(translation)}</p>${notes}</div>`;
+}
+
+// Fetch the meanings, then draw the verses again with them.
+function fetchMeaning(surah) {
+  els.meaningCredit.textContent = 'Loading the English meaning...';
+  loadMeaning(surah).then(
+    () => verses.length && Number(els.surah.value) === surah && renderVerses(shownCount),
+    () => (els.meaningCredit.textContent = 'Could not load the English meaning. Check the internet, then tick it again.'),
+  );
+}
+
 function renderVerses(count) {
+  shownCount = count;
+  const surah = Number(els.surah.value);
+  const wanted = els.meaningOn.checked && verses.length > 0;
+  const meaning = wanted ? meaningOf(surah) : null;
+  els.meaningCredit.hidden = !wanted;
+  if (meaning) els.meaningCredit.textContent = `English meaning: ${meaningCredit()}`;
+  else if (wanted) fetchMeaning(surah);
   const shown = Math.min(count, MAX_SHOWN);
   const more = verses.length - Math.min(count, verses.length);
   const start = Math.max(0, Math.min(count, verses.length) - MAX_SHOWN); // keep the newest in view
   els.verse.innerHTML = verses
     .slice(start, start + shown)
-    .map((v) =>
-      hideText
-        ? `<span><span class="blank"></span><span class="end">﴿${v.ayah}﴾</span></span>`
-        : `<span>${v.text} <span class="end">﴿${v.ayah}﴾</span></span>`,
-    )
+    .map((v) => {
+      // A hidden verse hides its meaning too, or it would give the verse away.
+      if (hideText) return `<span><span class="blank"></span><span class="end">﴿${v.ayah}﴾</span></span>`;
+      const text = `<span>${v.text} <span class="end">﴿${v.ayah}﴾</span></span>`;
+      return meaning?.[v.ayah - 1] ? `<div class="with-meaning">${text}${meaningHtml(meaning[v.ayah - 1])}</div>` : text;
+    })
     .join(' ') + (more > 0 && count === verses.length ? `<p class="more">+ ${more} more verses in this range</p>` : '');
+  // While verses are being revealed one by one, keep the newest in view.
+  els.verse.scrollTop = count < verses.length ? els.verse.scrollHeight : 0;
 }
 
 document.getElementById('toggle-hide').addEventListener('click', (e) => {
