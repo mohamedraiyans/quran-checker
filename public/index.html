@@ -4,6 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#147a3d">
+  <script>
+    // Before the page is drawn, so a dark choice does not flash light first.
+    if (localStorage.getItem('quranChecker.theme') === 'dark') document.documentElement.dataset.theme = 'dark';
+  </script>
   <title>Quran Checker</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%230f4d4a'/%3E%3Cpath d='M8 3l1.4 3.2 3.4.3-2.6 2.2.8 3.3L8 10.9 5 12l.8-3.3L3.2 6.5l3.4-.3z' fill='%23d4af37'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
@@ -16,48 +21,63 @@
       </span>
       <div>
         <h1>Quran Checker</h1>
-        <p class="subtitle">Memorize with a patient listener</p>
+        <p class="subtitle" data-i18n="subtitle">Memorize with a patient listener</p>
       </div>
     </div>
   </header>
 
   <main class="layout">
     <aside class="card settings" aria-labelledby="settings-title">
-      <h2 id="settings-title">Settings</h2>
+      <h2 id="settings-title" data-i18n="settings">Settings</h2>
       <label class="field">
-        <span>Surah</span>
+        <span data-i18n="appLanguage">App language</span>
+        <select id="language"></select>
+      </label>
+      <label class="field">
+        <span data-i18n="theme">Theme</span>
+        <select id="theme">
+          <option value="light" data-i18n="themeLight">Light green</option>
+          <option value="dark" data-i18n="themeDark">Dark</option>
+        </select>
+      </label>
+      <label class="field">
+        <span data-i18n="surah">Surah</span>
         <select id="surah"></select>
       </label>
       <div class="range">
         <label class="field">
-          <span>From ayah</span>
+          <span data-i18n="fromAyah">From ayah</span>
           <input id="from" type="number" min="1" value="1">
         </label>
         <label class="field">
-          <span>To ayah</span>
+          <span data-i18n="toAyah">To ayah</span>
           <input id="to" type="number" min="1" value="1">
         </label>
       </div>
       <label class="field">
-        <span>Reciter</span>
+        <span data-i18n="reciter">Reciter</span>
         <select id="reciter"></select>
       </label>
 
       <div class="group">
         <label class="toggle">
-          <span>Show English meaning</span>
+          <span data-i18n="showMeaning">Show meaning</span>
           <input id="meaningOn" type="checkbox" role="switch">
         </label>
+        <label id="meaning-language-row" class="field" hidden>
+          <span data-i18n="meaningLanguage">Meaning language</span>
+          <select id="meaningLanguage"></select>
+        </label>
         <label class="toggle">
-          <span>Correct me while I recite</span>
+          <span data-i18n="correctLive">Correct me while I recite</span>
           <input id="liveOn" type="checkbox" role="switch" checked>
         </label>
         <label class="toggle">
-          <span>Say the next verse when I pause</span>
+          <span data-i18n="sayNext">Say the next verse when I pause</span>
           <input id="hintOn" type="checkbox" role="switch" checked>
         </label>
         <label class="field inline">
-          <span>Seconds of silence</span>
+          <span data-i18n="seconds">Seconds of silence</span>
           <input id="hint" type="number" min="3" max="120" value="5">
         </label>
       </div>
@@ -66,8 +86,8 @@
     <div class="content">
     <section class="card practice" aria-labelledby="practice-title">
       <div class="card-head">
-        <h2 id="practice-title">Practice</h2>
-        <button id="toggle-hide" class="ghost" type="button" aria-pressed="false" title="Hide the verses to recite from memory">Hide text</button>
+        <h2 id="practice-title" data-i18n="practice">Practice</h2>
+        <button id="toggle-hide" class="ghost" type="button" aria-pressed="false" title="Hide the verses to recite from memory" data-i18n="hideText" data-i18n-title="hideTitle">Hide text</button>
       </div>
       <div id="verse" class="verse-panel" aria-live="polite"></div>
       <p id="meaning-credit" class="meaning-credit" hidden></p>
@@ -78,7 +98,7 @@
             <svg viewBox="0 0 24 24" width="30" height="30" class="icon-mic"><path fill="currentColor" d="M12 15a3.5 3.5 0 003.500-3.500v-5a3.500 3.500 0 10-7 0v5A3.500 3.500 0 0012 15zm6-3.500a1 1 0 10-2 0 4 4 0 01-8 0 1 1 0 10-2 0 6 6 0 005 5.910V20H8.500a1 1 0 100 2h7a1 1 0 100-2H13v-2.590a6 6 0 005-5.910z"/></svg>
             <svg viewBox="0 0 24 24" width="26" height="26" class="icon-stop"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/></svg>
           </span>
-          <span id="listen-label">Listen</span>
+          <span id="listen-label" data-i18n="listen">Listen</span>
         </button>
         <p id="status" class="status" role="status"></p>
       </div>
@@ -87,63 +107,63 @@
     </section>
 
     <section id="result" class="card result" aria-labelledby="result-title" hidden>
-      <h2 id="result-title">Result</h2>
-      <p class="heard"><span class="label">You said</span> <span id="heard"></span></p>
+      <h2 id="result-title" data-i18n="result">Result</h2>
+      <p class="heard"><span class="label" data-i18n="youSaid">You said</span> <span id="heard"></span></p>
       <p id="score" class="score"></p>
       <div id="words" class="words"></div>
       <p id="extra" class="extra"></p>
       <div id="corrections" class="corrections"></div>
-      <div class="legend" aria-label="Colour key">
-        <span class="chip ok">correct</span>
-        <span class="chip bad">wrong</span>
-        <span class="chip unsure">check this</span>
-        <span class="chip skip">not reached</span>
+      <div class="legend" aria-label="Colour key" data-i18n-aria-label="legend">
+        <span class="chip ok" data-i18n="correct">correct</span>
+        <span class="chip bad" data-i18n="wrong">wrong</span>
+        <span class="chip unsure" data-i18n="checkThis">check this</span>
+        <span class="chip skip" data-i18n="notReached">not reached</span>
       </div>
     </section>
 
     <section class="card history" aria-labelledby="history-title">
       <div class="history-head">
-        <h2 id="history-title">Mistake history</h2>
+        <h2 id="history-title" data-i18n="history">Mistake history</h2>
         <div class="history-tools">
           <label class="field compact">
-            <span class="sr-only">Show</span>
+            <span class="sr-only" data-i18n="show">Show</span>
             <select id="history-filter">
-              <option value="all">All mistakes</option>
-              <option value="wrong">Wrong words</option>
-              <option value="check">Check this</option>
-              <option value="missed">Missed words</option>
-              <option value="extra">Extra words</option>
+              <option value="all" data-i18n="allMistakes">All mistakes</option>
+              <option value="wrong" data-i18n="wrongWords">Wrong words</option>
+              <option value="check" data-i18n="checkThis">Check this</option>
+              <option value="missed" data-i18n="missedWords">Missed words</option>
+              <option value="extra" data-i18n="extraWords">Extra words</option>
             </select>
           </label>
-          <button id="clear-history" class="ghost" type="button">Clear</button>
+          <button id="clear-history" class="ghost" type="button" data-i18n="clear">Clear</button>
         </div>
       </div>
-      <p class="history-note">Saved only on this device. Hold the green word to hear it said correctly, or the red word to hear the wrong one.</p>
+      <p class="history-note" data-i18n="historyNote">Saved only on this device. Hold the green word to hear it said correctly, or the red word to hear the wrong one.</p>
       <ol id="history-list" class="history-list"></ol>
     </section>
 
     <section class="card surah-list" aria-labelledby="surahs-title">
       <div class="history-head">
-        <h2 id="surahs-title">Your surahs</h2>
+        <h2 id="surahs-title" data-i18n="yourSurahs">Your surahs</h2>
         <p id="surah-summary" class="history-note"></p>
       </div>
-      <div class="seg" role="group" aria-label="Filter surahs">
-        <button type="button" data-filter="all" aria-pressed="true">All</button>
-        <button type="button" data-filter="learned" aria-pressed="false">Learned</button>
-        <button type="button" data-filter="needs_revision" aria-pressed="false">Needs revision</button>
-        <button type="button" data-filter="not_memorized" aria-pressed="false">Not memorized</button>
+      <div class="seg" role="group" aria-label="Filter surahs" data-i18n-aria-label="filterSurahs">
+        <button type="button" data-filter="all" aria-pressed="true" data-i18n="all">All</button>
+        <button type="button" data-filter="learned" aria-pressed="false" data-i18n="learned">Learned</button>
+        <button type="button" data-filter="needs_revision" aria-pressed="false" data-i18n="needsRevision">Needs revision</button>
+        <button type="button" data-filter="not_memorized" aria-pressed="false" data-i18n="notMemorized">Not memorized</button>
       </div>
       <label class="field search">
-        <span class="sr-only">Search surahs</span>
-        <input id="surah-search" type="search" placeholder="Search by name or number">
+        <span class="sr-only" data-i18n="search">Search surahs</span>
+        <input id="surah-search" type="search" placeholder="Search by name or number" data-i18n-placeholder="searchHint">
       </label>
       <ul id="surah-rows" class="surah-rows"></ul>
-      <p class="history-note">Learned = the last check of the whole surah scored 90% or more. Colours show how long ago that was.</p>
+      <p class="history-note" data-i18n="learnedRule">Learned = the last check of the whole surah scored 90% or more. Colours show how long ago that was.</p>
     </section>
 
     </div>
 
-    <p class="credits">Speech model: <a href="https://huggingface.co/muhdur/tilawi-fastconformer-quran">tilawi-fastconformer-quran</a> (CC-BY-4.0). Recognizer: @tilawi/quran-asr (MIT). Quran text: quran-json (CC-BY-4.0) and <a href="https://tanzil.net">Tanzil</a> (CC-BY-3.0). Verse audio: everyayah.com.</p>
+    <p class="credits"><span data-i18n="speechModel">Speech model</span>: <a href="https://huggingface.co/muhdur/tilawi-fastconformer-quran">tilawi-fastconformer-quran</a> (CC-BY-4.0). <span data-i18n="recognizer">Recognizer</span>: @tilawi/quran-asr (MIT). <span data-i18n="quranText">Quran text</span>: quran-json (CC-BY-4.0) and <a href="https://tanzil.net">Tanzil</a> (CC-BY-3.0). <span data-i18n="verseAudio">Verse audio</span>: everyayah.com.</p>
   </main>
 
   <script src="app.js" type="module"></script>

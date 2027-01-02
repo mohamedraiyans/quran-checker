@@ -1,6 +1,8 @@
 // Follows a recitation while it happens: cuts the microphone audio into short
 // stretches, has the server judge them, and plays the reciter on a mistake.
 
+import { t } from './i18n.js';
+
 const RATE = 16000;
 const TICK_MS = 100;
 const SILENCE_LEVEL = 0.01; // RMS below this counts as silent
@@ -120,7 +122,7 @@ export async function startLive(opts) {
       };
       player.onended = done;
       const failed = () => {
-        opts.onError(new Error('could not play the verse audio (internet is needed)'));
+        opts.onError(new Error(t('audioFailed')));
         setTimeout(done, 2500);
       };
       player.onerror = failed;

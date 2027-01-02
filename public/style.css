@@ -2,46 +2,52 @@
 @font-face { font-family: "Amiri Quran"; font-weight: 700; font-display: swap; src: url("fonts/amiri-arabic-700-normal.woff2") format("woff2"); unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFF; }
 
 /* ---- Colours ---- */
+/* Light green is the default; data-theme="dark" (the Theme setting) changes it. */
 :root {
-  color-scheme: light dark;
-  --bg: #f4f5f2;
+  color-scheme: light;
+  --bg: #eef7f0;
   --surface: #ffffff;
-  --surface-2: #f7f8f5;
-  --ink: #14211f;
-  --muted: #5c6a67;
-  --line: #e2e6e1;
-  --brand: #0d5c52;
-  --brand-strong: #09463e;
+  --surface-2: #f6fbf7;
+  --ink: #12261b;
+  --muted: #52695c;
+  --line: #d5e8da;
+  --brand: #147a3d;
+  --brand-strong: #0f6131;
   --on-brand: #ffffff;
-  --brand-soft: #e5f1ee;
-  --gold: #a87f22;
+  --brand-soft: #dff2e5;
+  --header-bg: #147a3d;
+  --header-ink: #ffffff;
+  --header-muted: #d3eedc;
+  --gold: #9a741a;
   --gold-soft: #f7f0dc;
-  --ok: #17703a;  --ok-bg: #e3f3e8;
+  --ok: #17703a;  --ok-bg: #e0f3e6;
   --bad: #ad241d; --bad-bg: #fbe7e5;
   --unsure: #7f5300; --unsure-bg: #fdf0d2;
-  --skip: #66716f; --skip-bg: #eceeed;
-  --shadow: 0 1px 2px rgba(16, 40, 36, .05), 0 6px 20px rgba(16, 40, 36, .05);
+  --skip: #66716f; --skip-bg: #eaefec;
+  --shadow: 0 1px 2px rgba(16, 60, 32, .06), 0 6px 20px rgba(16, 60, 32, .07);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0c1312;
-    --surface: #131d1c;
-    --surface-2: #182423;
-    --ink: #e8f0ee;
-    --muted: #97aaa6;
-    --line: #243331;
-    --brand: #57c7b5;
-    --brand-strong: #7ad8c8;
-    --on-brand: #05201c;
-    --brand-soft: #16302c;
-    --gold: #d9b55f;
-    --gold-soft: #24221a;
-    --ok: #7fdc9f;  --ok-bg: #173324;
-    --bad: #ff9d95; --bad-bg: #3a1f1e;
-    --unsure: #f6cd76; --unsure-bg: #362b14;
-    --skip: #93a39f; --skip-bg: #1e2b29;
-    --shadow: none;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0c1312;
+  --surface: #131d1c;
+  --surface-2: #182423;
+  --ink: #e8f0ee;
+  --muted: #97aaa6;
+  --line: #243331;
+  --brand: #57c7b5;
+  --brand-strong: #7ad8c8;
+  --on-brand: #05201c;
+  --brand-soft: #16302c;
+  --gold: #d9b55f;
+  --gold-soft: #24221a;
+  --ok: #7fdc9f;  --ok-bg: #173324;
+  --bad: #ff9d95; --bad-bg: #3a1f1e;
+  --unsure: #f6cd76; --unsure-bg: #362b14;
+  --skip: #93a39f; --skip-bg: #1e2b29;
+  --shadow: none;
+  --header-bg: var(--surface);
+  --header-ink: var(--ink);
+  --header-muted: var(--muted);
 }
 
 /* ---- Page ---- */
@@ -49,11 +55,12 @@
 body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 15px; line-height: 1.5; color: var(--ink); background: var(--bg); min-height: 100vh; -webkit-font-smoothing: antialiased; }
 h1, h2 { margin: 0; letter-spacing: -.01em; }
 
-.site-header { background: var(--surface); border-bottom: 1px solid var(--line); }
+.site-header { background: var(--header-bg); color: var(--header-ink); border-bottom: 1px solid var(--line); }
+.site-header .emblem { background: var(--header-ink); color: var(--header-bg); }
 .brand { display: flex; align-items: center; gap: 12px; max-width: 1120px; margin: 0 auto; padding: 12px 20px; }
 .emblem { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--brand); color: var(--on-brand); }
 .site-header h1 { font-size: 1.1rem; font-weight: 700; }
-.subtitle { margin: 0; color: var(--muted); font-size: .85rem; }
+.subtitle { margin: 0; color: var(--header-muted); font-size: .85rem; }
 
 .layout { max-width: 1120px; margin: 0 auto; padding: 20px; display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
 .content { display: contents; }
@@ -102,15 +109,13 @@ button.ghost[aria-pressed="true"] { background: var(--brand-soft); border-color:
 /* ---- Practice ---- */
 .verse-panel {
   direction: rtl; font-family: "Amiri Quran", "Amiri", "Scheherazade New", serif; font-size: clamp(1.7rem, 4vw, 2.4rem); line-height: 2.2; text-align: center;
-  min-height: 220px; padding: 24px 16px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line);
-  display: flex; flex-wrap: wrap; align-content: center; justify-content: center; column-gap: 12px;
+  min-height: 220px; max-height: 60vh; overflow: auto; padding: 24px 16px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; align-content: safe center; justify-content: center; column-gap: 12px;
 }
 .verse-panel > span { display: inline-block; }
 .verse-panel .end { color: var(--gold); font-size: .75em; }
 .verse-panel .more { width: 100%; margin: 8px 0 0; direction: ltr; font-family: system-ui, sans-serif; font-size: 1rem; line-height: 1.6; color: var(--muted); }
 .with-meaning { width: 100%; margin-bottom: 10px; }
-/* With meanings a long range scrolls, so the Listen button stays near. */
-.verse-panel:has(.meaning) { max-height: 55vh; overflow: auto; align-content: flex-start; }
 .meaning { font-family: system-ui, sans-serif; font-size: 1rem; line-height: 1.5; color: var(--muted); }
 .meaning p { margin: 0; }
 .meaning details { font-size: .82rem; }
@@ -193,6 +198,8 @@ p.status { margin: 0; min-height: 1.5em; text-align: center; color: var(--muted)
 .surah-row .meta { color: var(--muted); font-size: .78rem; }
 .surah-row .arabic { font-family: "Amiri Quran", serif; font-size: 1.1rem; color: var(--gold); direction: rtl; }
 span.status { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
+/* Tamil and Sinhala words are longer: put the status under the name. */
+html:not([lang="en"]) .surah-row .status { grid-column: 2; white-space: normal; }
 .status .d { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .d-recent { background: #2e9e5b; }
 .d-due { background: #e0b43a; }

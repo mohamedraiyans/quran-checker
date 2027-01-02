@@ -55,15 +55,17 @@ function load() {
     let shown = '';
     const count = (n, cached) => {
       bytes += n;
-      const text = cached
-        ? 'Opening the speech model...'
-        : `Downloading the speech model (first time only): ${Math.round(bytes / 1048576)} of ${TOTAL_MB} MB`;
-      if (text !== shown) self.postMessage({ progress: (shown = text) });
+      // The page words these in the chosen language (public/i18n.js).
+      const progress = cached ? { key: 'opening' } : { key: 'downloading', done: Math.round(bytes / 1048576), total: TOTAL_MB };
+      const text = JSON.stringify(progress);
+      if (text === shown) return;
+      shown = text;
+      self.postMessage({ progress });
     };
     // One at a time, to keep memory use low on phones.
     const files = {};
     for (const [key, name] of Object.entries(FILES)) files[key] = await fetchCached(name, count);
-    self.postMessage({ progress: 'Starting the speech model...' });
+    self.postMessage({ progress: { key: 'starting' } });
     const parse = (buffer) => JSON.parse(new TextDecoder().decode(buffer).replace(/^\uFEFF/, ''));
     const recognizer = await buildRecognizer({
       ort,
